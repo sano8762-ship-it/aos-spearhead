@@ -459,11 +459,31 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
             ? `systems/${SYSTEM_ID}/assets/icons/unit-red.svg`
             : `systems/${SYSTEM_ID}/assets/icons/unit-blue.svg`;
 
+        const resolveSafeAsset = async (candidate, fallback) => {
+          if (!candidate) return fallback;
+          if (candidate.startsWith(`systems/${SYSTEM_ID}/`)) return candidate;
+          if (typeof globalThis.foundry?.utils?.srcExists === "function") {
+            try {
+              const ok = await globalThis.foundry.utils.srcExists(candidate);
+              return ok ? candidate : fallback;
+            } catch (_err) {
+              return fallback;
+            }
+          }
+          return candidate;
+        };
+
+        const resolvedImg = await resolveSafeAsset(unitSpec.img, fallbackImg);
+        const resolvedTokenImg = await resolveSafeAsset(unitSpec.tokenImg || resolvedImg, resolvedImg);
+
         const actor = await Actor.create({
           name: unitSpec.name,
           type: "unit",
           folder: folder.id,
-          img: unitSpec.img || fallbackImg,
+          img: resolvedImg,
+          prototypeToken: {
+            texture: { src: resolvedTokenImg }
+          },
           system: sysData
         });
 
