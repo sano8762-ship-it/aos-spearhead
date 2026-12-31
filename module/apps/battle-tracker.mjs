@@ -4,31 +4,57 @@ import {
 } from "../constants.mjs";
 import { measureObjectiveControl } from "../canvas/measurement.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
+import { RulesJournalManager } from "./rules-journal.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
+
+/**
+ * Capture current controlledBy state of all Objective Tokens on the active Scene.
+ */
+function captureSceneObjectivesSnapshot() {
+  const snap = {};
+  if (!globalThis.canvas?.ready || !canvas.tokens?.placeables) return snap;
+  for (const t of canvas.tokens.placeables) {
+    if (t.actor?.type === "objective") {
+      const key = String(t.actor.system.objectiveNumber || t.id);
+      snap[key] = t.actor.system.controlledBy || "none";
+    }
+  }
+  return snap;
+}
 
 /**
  * Create a fresh initial Spearhead Battle State object.
  */
 export function createInitialBattleState(overrides = {}) {
-  const tacticDeck = DataPackManager.getActiveTacticDeck();
+  const bp = DataPackManager.getActiveBattlepack(overrides.battlepackId);
+  const defaultRealm = overrides.realm || bp.realms?.[0]?.id || "aqshy";
+  const tacticDeck = DataPackManager.getActiveTacticDeck(bp.id);
   const allTacticIds = tacticDeck.map((c) => c.id);
+
   return {
     round: 1,
     maxRounds: 4,
     turnInRound: 1, // 1 or 2
     firstTurnSide: "attacker",
+    lastRoundSecondSide: null,
+    seizedInitiativeSide: null,
+    noDrawSideThisRound: null,
     activeSide: "attacker",
     phaseIndex: 0,
     underdog: "none", // "none" | "attacker" | "defender"
-    realm: "aqshy",
+    battlepackId: bp.id,
+    realm: defaultRealm,
     deployment: "horizontal",
     announcePhases: true,
+    hideOpponentHand: false,
     activeTwist: null,
     usedTwistIds: [],
+    turnStartObjectives: {},
     sides: {
       attacker: {
         label: "進攻方 Attacker",
+        userId: "",
         vp: 0,
         deck: foundry.utils.deepClone(allTacticIds),
         hand: [],
@@ -37,6 +63,7 @@ export function createInitialBattleState(overrides = {}) {
       },
       defender: {
         label: "防守方 Defender",
+        userId: "",
         vp: 0,
         deck: foundry.utils.deepClone(allTacticIds),
         hand: [],
@@ -49,7 +76,7 @@ export function createInitialBattleState(overrides = {}) {
 }
 
 /**
- * Shuffle an array in-place using Fisher-Yates.
+ * Shuffle an array using Fisher-Yates.
  */
 function shuffleArray(arr) {
   const copy = [...arr];
@@ -61,11 +88,17 @@ function shuffleArray(arr) {
 }
 
 /**
- * Look up a Battle Tactic card definition by ID.
+ * Look up a Battle Tactic card definition by ID within the active battlepack (or fallback across packs).
  */
-function getTacticCardById(id) {
-  const deck = DataPackManager.getActiveTacticDeck();
-  return deck.find((c) => c.id === id) ?? null;
+function getTacticCardById(id, battlepackId = null) {
+  const deck = DataPackManager.getActiveTacticDeck(battlepackId);
+  const found = deck.find((c) => c.id === id);
+  if (found) return found;
+  for (const bp of Object.values(DataPackManager.getActiveBattlepacks())) {
+    const alt = bp.tacticDeck?.find((c) => c.id === id);
+    if (alt) return alt;
+  }
+  return null;
 }
 
 /**
@@ -73,14 +106,14 @@ function getTacticCardById(id) {
  */
 export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static instance = null;
-  viewingHandSide = "attacker";
+  viewingHandSide = null;
 
   static DEFAULT_OPTIONS = {
     id: "aos-spearhead-battle-tracker",
     classes: ["aos-spearhead", "aos-battle-tracker"],
     position: {
-      width: 660,
-      height: 720
+      width: 690,
+      height: 760
     },
     window: {
       title: "先鋒軍戰局追蹤面板 (Spearhead Battle Tracker)",
@@ -96,7 +129,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       rollPriority: BattleTrackerApp.#onRollPriority,
       startNewRound: BattleTrackerApp.#onStartNewRound,
       resetBattle: BattleTrackerApp.#onResetBattle,
+      openRulesJournal: BattleTrackerApp.#onOpenRulesJournal,
       adjustVp: BattleTrackerApp.#onAdjustVp,
+      syncObjectivesOnly: BattleTrackerApp.#onSyncObjectivesOnly,
       scoreObjectives: BattleTrackerApp.#onScoreObjectives,
       setRealm: BattleTrackerApp.#onSetRealm,
       drawTwist: BattleTrackerApp.#onDrawTwist,
@@ -106,7 +141,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       useCommandCard: BattleTrackerApp.#onUseCommandCard,
       discardTacticCard: BattleTrackerApp.#onDiscardTacticCard,
       editSideNames: BattleTrackerApp.#onEditSideNames,
-      selectedTokenAction: BattleTrackerApp.#onSelectedTokenAction
+      selectedTokenAction: BattleTrackerApp.#onSelectedTokenAction,
+      focusCombatToken: BattleTrackerApp.#onFocusCombatToken,
+      cycleTokenStrikeOrder: BattleTrackerApp.#onCycleTokenStrikeOrder,
+      toggleTokenFought: BattleTrackerApp.#onToggleTokenFought
     }
   };
 
@@ -134,7 +172,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   static getState() {
     const raw = game.settings.get(SYSTEM_ID, "battleState");
     if (!raw || !raw.sides) return createInitialBattleState();
-    return foundry.utils.mergeObject(createInitialBattleState(), raw, { inplace: false });
+    return foundry.utils.mergeObject(createInitialBattleState({ battlepackId: raw.battlepackId }), raw, {
+      inplace: false
+    });
   }
 
   static async updateState(mutator) {
@@ -158,6 +198,26 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const state = BattleTrackerApp.getState();
     const currentPhase = TURN_PHASES[state.phaseIndex] ?? TURN_PHASES[0];
 
+    // Auto-pick default hand tab matching bound player on first open
+    if (!this.viewingHandSide) {
+      const uid = game.user?.id;
+      if (uid && state.sides.defender.userId === uid) this.viewingHandSide = "defender";
+      else this.viewingHandSide = "attacker";
+    }
+
+    const battlepacks = DataPackManager.getActiveBattlepacks();
+    const activeBp = DataPackManager.getActiveBattlepack(state.battlepackId);
+    const battlepackList = Object.values(battlepacks).map((b) => ({
+      id: b.id,
+      label: b.label,
+      selected: b.id === activeBp.id
+    }));
+    const realmButtons = (activeBp.realms || []).map((r) => ({
+      ...r,
+      isActive: r.id === state.realm
+    }));
+    const activeRealmDef = realmButtons.find((r) => r.isActive) || realmButtons[0] || { theme: "orange" };
+
     const phases = TURN_PHASES.map((p, idx) => ({
       ...p,
       index: idx,
@@ -167,11 +227,60 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     const handSideKey = this.viewingHandSide;
     const handSide = state.sides[handSideKey];
-    const handCards = (handSide.hand || []).map(getTacticCardById).filter(Boolean);
+    const oppSideKey = handSideKey === "attacker" ? "defender" : "attacker";
+    const oppSide = state.sides[oppSideKey];
 
-    const controlledToken = canvas?.ready ? canvas.tokens.controlled?.[0] ?? null : null;
+    // Check multiplayer blind-hand protection
+    let isHandHiddenForViewer = false;
+    if (state.hideOpponentHand && !game.user?.isGM) {
+      const uid = game.user?.id;
+      if (handSide.userId && handSide.userId !== uid) {
+        isHandHiddenForViewer = true;
+      } else if (!handSide.userId && oppSide.userId === uid) {
+        isHandHiddenForViewer = true;
+      }
+    }
+
+    const handCards = (handSide.hand || [])
+      .map((id) => getTacticCardById(id, activeBp.id))
+      .filter(Boolean);
+    const scoredCards = (handSide.scored || [])
+      .map((id) => getTacticCardById(id, activeBp.id))
+      .filter(Boolean);
+    const discardCards = (handSide.discard || [])
+      .map((id) => getTacticCardById(id, activeBp.id))
+      .filter(Boolean);
+
+    const controlledToken = globalThis.canvas?.ready ? canvas.tokens.controlled?.[0] ?? null : null;
     const controlledUnit =
       controlledToken?.actor?.type === "unit" ? controlledToken.actor : null;
+
+    // Build Combat Phase Live Unit Queue when in Combat Phase
+    let combatGroups = null;
+    if (currentPhase.id === "combat" && globalThis.canvas?.ready && canvas.tokens?.placeables) {
+      const groups = { first: [], normal: [], last: [], done: [] };
+      for (const t of canvas.tokens.placeables) {
+        const a = t.actor;
+        if (!a || a.type !== "unit" || (a.system.health?.value ?? 0) <= 0) continue;
+        const order = a.system.turnState?.strikeOrder || "normal";
+        const fought = Boolean(a.system.turnState?.fought);
+        const entry = {
+          tokenId: t.id,
+          name: t.name,
+          side: a.system.side,
+          isAttacker: a.system.side === "attacker",
+          charged: Boolean(a.system.turnState?.charged),
+          strikeOrder: order,
+          strikeBadge: order === "first" ? "⚡先攻" : order === "last" ? "🐢後攻" : "一般",
+          fought
+        };
+        if (fought) groups.done.push(entry);
+        else if (order === "first") groups.first.push(entry);
+        else if (order === "last") groups.last.push(entry);
+        else groups.normal.push(entry);
+      }
+      combatGroups = groups;
+    }
 
     const underdogLabel =
       state.underdog === "attacker"
@@ -180,9 +289,15 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           ? state.sides.defender.label
           : "平手（無劣勢方 None）";
 
+    const isNoDrawLocked = state.noDrawSideThisRound === handSideKey;
+
     return {
       ...context,
       state,
+      battlepackList,
+      hasMultipleBattlepacks: battlepackList.length > 1,
+      realmButtons,
+      activeRealmTheme: activeRealmDef.theme || "orange",
       phases,
       currentPhase,
       isAttackerActive: state.activeSide === "attacker",
@@ -191,12 +306,44 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       viewingHandSide: handSideKey,
       viewingAttackerHand: handSideKey === "attacker",
       handSide,
+      isHandHiddenForViewer,
+      isNoDrawLocked,
       handCards,
+      scoredCards,
+      discardCards,
       deckRemaining: handSide.deck?.length ?? 0,
       scoredCount: handSide.scored?.length ?? 0,
       discardCount: handSide.discard?.length ?? 0,
-      controlledUnit
+      controlledUnit,
+      combatGroups
     };
+  }
+
+  /** @override */
+  _onRender(context, options) {
+    super._onRender(context, options);
+    const bpSelect = this.element.querySelector("select[name='battlepackSelect']");
+    bpSelect?.addEventListener("change", async (ev) => {
+      const newBpId = ev.target.value;
+      const bp = DataPackManager.getActiveBattlepack(newBpId);
+      const allIds = DataPackManager.getActiveTacticDeck(bp.id).map((c) => c.id);
+      await BattleTrackerApp.updateState((s) => {
+        s.battlepackId = bp.id;
+        s.realm = bp.realms?.[0]?.id || "aqshy";
+        s.usedTwistIds = [];
+        s.activeTwist = null;
+        // Re-seed decks if switching battlepacks mid-setup (before cards scored)
+        if (s.round === 1 && s.sides.attacker.scored.length === 0 && s.sides.defender.scored.length === 0) {
+          s.sides.attacker.deck = foundry.utils.deepClone(allIds);
+          s.sides.attacker.hand = [];
+          s.sides.attacker.discard = [];
+          s.sides.defender.deck = foundry.utils.deepClone(allIds);
+          s.sides.defender.hand = [];
+          s.sides.defender.discard = [];
+        }
+      });
+      ui.notifications.info(`已切換對戰包為【${bp.label}】！`);
+    });
   }
 
   /** Reset turn flags on all unit Actors belonging to a given side ("attacker" | "defender" | "all"). */
@@ -208,8 +355,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     for (const u of units) {
       await u.resetTurnState({ resetRoundAbilities });
     }
-    // Also reset unlinked token actors on active scene
-    if (canvas?.ready && canvas.scene) {
+    if (globalThis.canvas?.ready && canvas.scene) {
       for (const t of canvas.scene.tokens) {
         if (!t.isLinked && t.actor?.type === "unit") {
           if (side === "all" || t.actor.system.side === side) {
@@ -220,10 +366,20 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   }
 
+  static async #onOpenRulesJournal() {
+    const j = await RulesJournalManager.ensureCoreRulebook({ forceUpdate: false, openAfter: true });
+    if (!j) {
+      ui.notifications.warn("請由 GM 點擊一次以初始化世界規則日誌！");
+    }
+  }
+
   static async #onSetPhase(event, target) {
     const idx = Number(target.dataset.index || 0);
     await BattleTrackerApp.updateState(async (s) => {
       s.phaseIndex = Math.max(0, Math.min(TURN_PHASES.length - 1, idx));
+      if (s.phaseIndex === 0) {
+        s.turnStartObjectives = captureSceneObjectivesSnapshot();
+      }
     });
   }
 
@@ -249,6 +405,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
                 <span class="phase-tag">第 ${state.round} 輪 · ${state.sides[state.activeSide].label}</span>
                 <h4><i class="${nextPhase.icon}"></i> 進入【${nextPhase.label}】</h4>
               </header>
+              <div class="aos-card-body">
+                <p class="aos-rule-hint" style="margin:0;">${nextPhase.reminder}</p>
+              </div>
             </div>
           `
         });
@@ -263,6 +422,20 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     if (side !== "attacker" && side !== "defender") return;
     await BattleTrackerApp.updateState((s) => {
       s.activeSide = side;
+      if (s.turnInRound === 1 && s.phaseIndex === 0) {
+        s.firstTurnSide = side;
+        // Re-evaluate Seizing the Initiative if Round >= 2
+        if (s.round >= 2 && s.lastRoundSecondSide === side) {
+          s.seizedInitiativeSide = side;
+          const opp = side === "attacker" ? "defender" : "attacker";
+          const deficit = s.sides[opp].vp - s.sides[side].vp;
+          s.noDrawSideThisRound = s.underdog === side && deficit >= 5 ? null : side;
+        } else {
+          s.seizedInitiativeSide = null;
+          s.noDrawSideThisRound = null;
+        }
+      }
+      s.turnStartObjectives = captureSceneObjectivesSnapshot();
     });
   }
 
@@ -270,10 +443,12 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const state = BattleTrackerApp.getState();
     if (state.turnInRound === 1) {
       const nextSide = state.activeSide === "attacker" ? "defender" : "attacker";
+      const snap = captureSceneObjectivesSnapshot();
       await BattleTrackerApp.updateState((s) => {
         s.turnInRound = 2;
         s.activeSide = nextSide;
         s.phaseIndex = 0;
+        s.turnStartObjectives = snap;
       });
       await BattleTrackerApp.resetUnitsForSide(nextSide);
       await ChatMessage.create({
@@ -284,13 +459,12 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
               <h4>輪到【${state.sides[nextSide].label}】開始回合！</h4>
             </header>
             <div class="aos-card-body">
-              <p class="aos-rule-hint">已自動重置 ${state.sides[nextSide].label} 所有單位的本回合行動狀態。</p>
+              <p class="aos-rule-hint">已自動重置 ${state.sides[nextSide].label} 所有單位行動標記，並已記錄回合初目標點控制狀態。</p>
             </div>
           </div>
         `
       });
     } else {
-      // End of Battle Round!
       if (state.round >= state.maxRounds) {
         const atkVp = state.sides.attacker.vp;
         const defVp = state.sides.defender.vp;
@@ -326,13 +500,21 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   static async #advanceToNextRound() {
     let newRoundNum = 1;
     let underdogText = "";
+    const snap = captureSceneObjectivesSnapshot();
+
     await BattleTrackerApp.updateState((s) => {
+      const prevFirst = s.firstTurnSide || "attacker";
+      s.lastRoundSecondSide = prevFirst === "attacker" ? "defender" : "attacker";
+      s.seizedInitiativeSide = null;
+      s.noDrawSideThisRound = null;
+
       s.round = Math.min(s.maxRounds, s.round + 1);
       newRoundNum = s.round;
       s.turnInRound = 1;
       s.phaseIndex = 0;
+      s.activeTwist = null;
+      s.turnStartObjectives = snap;
 
-      // Determine Underdog automatically based on trailing VP
       if (s.sides.attacker.vp < s.sides.defender.vp) s.underdog = "attacker";
       else if (s.sides.defender.vp < s.sides.attacker.vp) s.underdog = "defender";
       else s.underdog = "none";
@@ -340,7 +522,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       underdogText =
         s.underdog === "none"
           ? "雙方 VP 平手（無劣勢方）"
-          : `${s.sides[s.underdog].label}（VP 落後）`;
+          : `${s.sides[s.underdog].label}（落後 ${Math.abs(s.sides.attacker.vp - s.sides.defender.vp)} VP）`;
     });
 
     await BattleTrackerApp.resetUnitsForSide("all", { resetRoundAbilities: true });
@@ -354,10 +536,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           </header>
           <div class="aos-card-body">
             <ol style="margin:0;padding-left:18px;font-size:13px;">
-              <li>請點擊<strong>「先攻擲骰 Priority Roll」</strong>決定本輪誰先手（平手由上一輪先手方獲勝）。</li>
+              <li>請點擊<strong>「先攻擲骰 Priority Roll」</strong>決定本輪先手（若上一輪後手方搶下雙回合且未落後 ≥5 VP，本輪將不可抽戰術卡！）。</li>
               <li>本輪<strong>劣勢方 (Underdog)</strong>：<strong>${underdogText}</strong></li>
-              <li>請點擊<strong>「抽取轉折卡 Draw Twist」</strong>揭示本輪界域規則。</li>
-              <li>雙方可先自由棄掉不想要的戰術卡，再<strong>「補滿至 3 張戰術卡」</strong>。</li>
+              <li>請點擊<strong>「抽取本輪轉折卡」</strong>揭示本輪環境規則。</li>
+              <li>雙方先公開棄掉不想要的戰術手牌，再點<strong>「抽牌補滿至 3 張」</strong>。</li>
             </ol>
           </div>
         </div>
@@ -367,6 +549,15 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
   static async #onRollPriority() {
     const state = BattleTrackerApp.getState();
+
+    if (state.round === 1) {
+      const doPreBattleRoll = await DialogV2.confirm({
+        window: { title: "第 1 輪先手規則提醒" },
+        content: `<p>依官方先鋒模式規則：<strong>第 1 戰鬥輪次不進行先攻擲骰</strong>，而是直接由<strong>【進攻方 Attacker】決定誰先手</strong>（點擊戰局面板藍／紅陣營按鈕即可切換）。<br/>您是否要改擲一次「戰前決定誰當進攻方／防守方」的 1D6 拼點骰？</p>`
+      });
+      if (!doPreBattleRoll) return;
+    }
+
     const atkRoll = await new foundry.dice.Roll("1d6").evaluate();
     const defRoll = await new foundry.dice.Roll("1d6").evaluate();
 
@@ -386,21 +577,91 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-gold">
-            <span class="phase-tag">第 ${state.round} 輪 · 先攻擲骰 Priority Roll</span>
+            <span class="phase-tag">${state.round === 1 ? "戰前拼點 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
             <h4>贏家：【${state.sides[winnerSide].label}】</h4>
           </header>
           <div class="aos-card-body">
             <p>${state.sides.attacker.label}：<span class="die-pip hit">${atkRoll.total}</span> ｜ ${state.sides.defender.label}：<span class="die-pip hit">${defRoll.total}</span></p>
             ${tieNote ? `<p class="aos-rule-hint">${tieNote}</p>` : ""}
-            <p class="aos-rule-hint">贏得先攻擲骰的一方可選擇自己先手或讓對手先手（請在戰局面板點選本輪先手方）。</p>
           </div>
         </div>
       `
     });
 
+    if (state.round === 1) return;
+
+    // Ask who will take the First Turn in Round 2~4 and auto-detect Seizing the Initiative!
+    const otherSide = winnerSide === "attacker" ? "defender" : "attacker";
+    const willWinnerSeize = state.lastRoundSecondSide === winnerSide;
+    const winnerDeficit = state.sides[otherSide].vp - state.sides[winnerSide].vp;
+    const seizeWarning = willWinnerSeize
+      ? winnerDeficit >= 5 && state.underdog === winnerSide
+        ? `<p class="aos-j-box green" style="padding:6px 10px;font-size:12px;">💡 <strong>${state.sides[winnerSide].label}</strong> 若選擇自己先手雖屬「奪取先手（雙回合）」，但因身為劣勢方且落後達 <strong>${winnerDeficit} VP (≥5 VP)</strong>，<strong>本輪仍可正常抽戰術卡</strong>！</p>`
+        : `<p class="aos-damage-alert" style="font-size:12px;">⚠️ 注意：<strong>${state.sides[winnerSide].label}</strong> 上一輪為後手！若選擇本輪先手（奪取先手／雙回合），<strong>本輪將不得棄牌或抽取任何戰術卡</strong>！</p>`
+      : "";
+
+    const chosenFirst = await DialogV2.wait({
+      window: { title: `第 ${state.round} 輪先手權選擇 — ${state.sides[winnerSide].label} 獲勝` },
+      position: { width: 450 },
+      content: `
+        <div>
+          <p>請由先攻贏家 <strong>【${state.sides[winnerSide].label}】</strong> 選擇本戰鬥輪次由誰先手：</p>
+          ${seizeWarning}
+        </div>
+      `,
+      buttons: [
+        {
+          action: winnerSide,
+          label: `${state.sides[winnerSide].label} 先手`,
+          default: true,
+          callback: () => winnerSide
+        },
+        {
+          action: otherSide,
+          label: `讓 ${state.sides[otherSide].label} 先手`,
+          callback: () => otherSide
+        }
+      ]
+    });
+
+    if (chosenFirst !== "attacker" && chosenFirst !== "defender") return;
+    const snap = captureSceneObjectivesSnapshot();
+
+    let seizedMsg = "";
     await BattleTrackerApp.updateState((s) => {
-      s.firstTurnSide = winnerSide;
-      s.activeSide = winnerSide;
+      s.firstTurnSide = chosenFirst;
+      s.activeSide = chosenFirst;
+      s.turnInRound = 1;
+      s.phaseIndex = 0;
+      s.turnStartObjectives = snap;
+
+      if (s.lastRoundSecondSide === chosenFirst) {
+        s.seizedInitiativeSide = chosenFirst;
+        const opp = chosenFirst === "attacker" ? "defender" : "attacker";
+        const deficit = s.sides[opp].vp - s.sides[chosenFirst].vp;
+        if (s.underdog === chosenFirst && deficit >= 5) {
+          s.noDrawSideThisRound = null;
+          seizedMsg = `（奪取先手雙回合，但因落後 ${deficit} VP ≥ 5，豁免禁抽牌懲罰！）`;
+        } else {
+          s.noDrawSideThisRound = chosenFirst;
+          seizedMsg = `（⚠️ 觸發奪取先手 Seizing the Initiative：${s.sides[chosenFirst].label} 本輪不可抽戰術卡！）`;
+        }
+      } else {
+        s.seizedInitiativeSide = null;
+        s.noDrawSideThisRound = null;
+      }
+    });
+
+    await ChatMessage.create({
+      content: `
+        <div class="aos-chat-card">
+          <header class="aos-card-header phase-dark">
+            <span class="phase-tag">第 ${state.round} 輪先手確認</span>
+            <h4>本輪由【${state.sides[chosenFirst].label}】擔任先手！</h4>
+          </header>
+          ${seizedMsg ? `<div class="aos-card-body"><p class="aos-rule-hint" style="margin:0;">${seizedMsg}</p></div>` : ""}
+        </div>
+      `
     });
   }
 
@@ -417,13 +678,49 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   /**
-   * Automatically evaluate all Objective Markers on the active Scene and award Spearhead Primary VP (up to 3 VP):
-   * - Control 1+ objectives: +1 VP
-   * - Control 2+ objectives: +1 VP
-   * - Control more objectives than opponent: +1 VP
+   * Scan & update sticky objective control on the active Scene WITHOUT adding VP
+   * (ideal for Round 1 post-deployment control check & turn-start snapshot!).
+   */
+  static async #onSyncObjectivesOnly() {
+    if (!globalThis.canvas?.ready || !canvas.scene) {
+      ui.notifications.warn("請先開啟具有目標點的戰場場景 (Scene)！");
+      return;
+    }
+    const objTokens = canvas.tokens.placeables.filter((t) => t.actor?.type === "objective");
+    if (!objTokens.length) {
+      ui.notifications.warn("目前場景上沒有任何目標點 Token！");
+      return;
+    }
+
+    const snap = {};
+    let atk = 0;
+    let def = 0;
+    for (const ot of objTokens) {
+      const res = measureObjectiveControl(ot);
+      let controller = ot.actor.system.controlledBy || "none";
+      if (res.attackerScore > res.defenderScore) controller = "attacker";
+      else if (res.defenderScore > res.attackerScore) controller = "defender";
+      if (game.user.isGM && controller !== ot.actor.system.controlledBy) {
+        await ot.actor.update({ "system.controlledBy": controller });
+      }
+      const key = String(ot.actor.system.objectiveNumber || ot.id);
+      snap[key] = controller;
+      if (controller === "attacker") atk++;
+      else if (controller === "defender") def++;
+    }
+    canvas.tokens.placeables.forEach((t) => t.refresh());
+    await BattleTrackerApp.updateState((s) => {
+      s.turnStartObjectives = snap;
+    });
+    ui.notifications.info(`已更新目標點控制權並設為本回合起始快照（進攻方 ${atk} 座 ／ 防守方 ${def} 座）！`);
+  }
+
+  /**
+   * Automatically evaluate all Objective Markers on the active Scene, award Spearhead Primary VP (up to 3 VP),
+   * and report how many enemy-held objectives were captured this turn!
    */
   static async #onScoreObjectives() {
-    if (!canvas?.ready || !canvas.scene) {
+    if (!globalThis.canvas?.ready || !canvas.scene) {
       ui.notifications.warn("請先開啟具有目標點的戰場場景 (Scene)！");
       return;
     }
@@ -434,22 +731,36 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       return;
     }
 
+    const state = BattleTrackerApp.getState();
+    const active = state.activeSide;
+    const opp = active === "attacker" ? "defender" : "attacker";
+    const startSnap = state.turnStartObjectives || {};
+
     let atkControlled = 0;
     let defControlled = 0;
+    let flippedFromOpponent = 0;
     const lines = [];
 
     for (const ot of objTokens) {
       const res = measureObjectiveControl(ot);
+      const key = String(ot.actor.system.objectiveNumber || ot.id);
+      const prevController = startSnap[key] ?? ot.actor.system.controlledBy ?? "none";
+
       let controller = ot.actor.system.controlledBy || "none";
       if (res.attackerScore > res.defenderScore) controller = "attacker";
       else if (res.defenderScore > res.attackerScore) controller = "defender";
-      // Sticky control: if tied (including 0 vs 0), previous controller keeps it!
 
       if (game.user.isGM && controller !== ot.actor.system.controlledBy) {
         await ot.actor.update({ "system.controlledBy": controller });
       }
       if (controller === "attacker") atkControlled++;
       else if (controller === "defender") defControlled++;
+
+      let flipBadge = "";
+      if (controller === active && prevController === opp) {
+        flippedFromOpponent++;
+        flipBadge = ` <span class="aos-badge gold">本回合奪自對手!</span>`;
+      }
 
       const tag =
         controller === "attacker"
@@ -458,14 +769,12 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             ? "🔴 防守方"
             : "⚪ 未控制";
       lines.push(
-        `<li><strong>${ot.name}</strong>：進攻 ${res.attackerScore} vs 防守 ${res.defenderScore} ➔ <b>${tag}</b></li>`
+        `<li><strong>${ot.name}</strong>：進攻 ${res.attackerScore} vs 防守 ${res.defenderScore} ➔ <b>${tag}</b>${flipBadge}</li>`
       );
     }
 
     canvas.tokens.placeables.forEach((t) => t.refresh());
 
-    const state = BattleTrackerApp.getState();
-    const active = state.activeSide;
     const myCount = active === "attacker" ? atkControlled : defControlled;
     const oppCount = active === "attacker" ? defControlled : atkControlled;
 
@@ -498,6 +807,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           <div class="aos-card-body">
             <ul style="margin:0 0 8px;padding-left:18px;font-size:12px;">${lines.join("")}</ul>
             <p>控制目標數：<strong>進攻方 ${atkControlled}</strong> vs <strong>防守方 ${defControlled}</strong></p>
+            ${
+              flippedFromOpponent > 0
+                ? `<p style="font-size:12px;color:#7c2d12;font-weight:700;">🚩 本回合自對手手中奪取了 ${flippedFromOpponent} 座目標點（可用於判定『發起猛攻 / 出其不意奪取 / 雙線進擊』）！</p>`
+                : ""
+            }
             <p class="aos-highlight-stat">${reasons.length ? reasons.join("、") : "未達成目標點計分條件 (+0 VP)"}</p>
           </div>
         </div>
@@ -517,6 +831,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   static async #onDrawTwist() {
     const state = BattleTrackerApp.getState();
     const twistDecks = DataPackManager.getActiveTwistDecks();
+    const bp = DataPackManager.getActiveBattlepack(state.battlepackId);
+    const realmDef = (bp.realms || []).find((r) => r.id === state.realm) || { label: state.realm, theme: "orange" };
     const deck = twistDecks[state.realm] ?? twistDecks.aqshy ?? [];
     if (!deck.length) return;
     let available = deck.filter((c) => !state.usedTwistIds.includes(c.id));
@@ -531,12 +847,18 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       s.activeTwist = picked;
     });
 
-    const realmName = state.realm === "ghyran" ? "戰場環境 B (Verdant)" : "戰場環境 A (Volcanic)";
+    const headerCls =
+      realmDef.theme === "green"
+        ? "phase-green"
+        : realmDef.theme === "purple"
+          ? "phase-purple"
+          : "phase-orange";
+
     await ChatMessage.create({
       content: `
         <div class="aos-chat-card">
-          <header class="aos-card-header ${state.realm === "ghyran" ? "phase-green" : "phase-orange"}">
-            <span class="phase-tag">第 ${state.round} 輪轉折卡 Twist Card · ${realmName}</span>
+          <header class="aos-card-header ${headerCls}">
+            <span class="phase-tag">第 ${state.round} 輪轉折卡 Twist Card · ${realmDef.label}</span>
             <h4>${picked.name}</h4>
           </header>
           <div class="aos-card-body">
@@ -553,7 +875,17 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onDrawTacticsTo3() {
-    const side = this.viewingHandSide;
+    const side = this.viewingHandSide || "attacker";
+    const state = BattleTrackerApp.getState();
+
+    if (state.noDrawSideThisRound === side) {
+      const override = await DialogV2.confirm({
+        window: { title: "奪取先手（雙回合）禁抽牌保護" },
+        content: `<p>⚠️ <strong>${state.sides[side].label}</strong> 本輪觸發了<strong>「奪取先手 Seizing the Initiative（雙回合）」</strong>且未落後達 5 VP，依官方規則本輪<strong>不得抽取戰術卡</strong>！<br/>是否因特殊規則仍要強制抽牌？</p>`
+      });
+      if (!override) return;
+    }
+
     let drawnCards = [];
     await BattleTrackerApp.updateState((s) => {
       const p = s.sides[side];
@@ -561,7 +893,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       while (p.hand.length < 3 && shuffled.length > 0) {
         const nextId = shuffled.pop();
         p.hand.push(nextId);
-        drawnCards.push(getTacticCardById(nextId)?.tacticTitle ?? nextId);
+        drawnCards.push(getTacticCardById(nextId, s.battlepackId)?.tacticTitle ?? nextId);
       }
       p.deck = shuffled;
     });
@@ -575,11 +907,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
   static async #onScoreTacticCard(event, target) {
     const cardId = target.dataset.cardId;
-    const side = this.viewingHandSide;
-    const card = getTacticCardById(cardId);
+    const side = this.viewingHandSide || "attacker";
+    const state = BattleTrackerApp.getState();
+    const card = getTacticCardById(cardId, state.battlepackId);
     if (!card) return;
 
-    const state = BattleTrackerApp.getState();
     await BattleTrackerApp.updateState((s) => {
       const p = s.sides[side];
       p.hand = p.hand.filter((id) => id !== cardId);
@@ -604,11 +936,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
   static async #onUseCommandCard(event, target) {
     const cardId = target.dataset.cardId;
-    const side = this.viewingHandSide;
-    const card = getTacticCardById(cardId);
+    const side = this.viewingHandSide || "attacker";
+    const state = BattleTrackerApp.getState();
+    const card = getTacticCardById(cardId, state.battlepackId);
     if (!card) return;
 
-    const state = BattleTrackerApp.getState();
     await BattleTrackerApp.updateState((s) => {
       const p = s.sides[side];
       p.hand = p.hand.filter((id) => id !== cardId);
@@ -633,41 +965,84 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
   static async #onDiscardTacticCard(event, target) {
     const cardId = target.dataset.cardId;
-    const side = this.viewingHandSide;
+    const side = this.viewingHandSide || "attacker";
+    const state = BattleTrackerApp.getState();
+
+    if (state.noDrawSideThisRound === side) {
+      const override = await DialogV2.confirm({
+        window: { title: "奪取先手（雙回合）提醒" },
+        content: `<p>⚠️ 您本輪奪取了先手，棄掉這張手牌後本輪<strong>無法補抽新牌</strong>！確定仍要公開棄置此卡嗎？</p>`
+      });
+      if (!override) return;
+    }
+
+    const card = getTacticCardById(cardId, state.battlepackId);
     await BattleTrackerApp.updateState((s) => {
       const p = s.sides[side];
       p.hand = p.hand.filter((id) => id !== cardId);
       p.discard.push(cardId);
     });
+
+    if (card) {
+      await ChatMessage.create({
+        content: `<div class="aos-chat-card"><div class="aos-card-body" style="padding:6px 10px;font-size:12px;">🗑️ <strong>${state.sides[side].label}</strong> 公開棄置了戰術卡：<strong>#${card.number} ${card.tacticTitle}</strong></div></div>`
+      });
+    }
   }
 
   static async #onEditSideNames() {
     const state = BattleTrackerApp.getState();
+    const users = Array.from(game.users || []);
+    const buildUserOpts = (selectedId) =>
+      `<option value="">— 未綁定（所有人皆可檢視）—</option>` +
+      users
+        .map(
+          (u) =>
+            `<option value="${u.id}" ${u.id === selectedId ? "selected" : ""}>${foundry.utils.escapeHTML(u.name)}</option>`
+        )
+        .join("");
+
     await DialogV2.prompt({
-      window: { title: "設定雙方名稱與陣營" },
+      window: { title: "設定雙方名稱與多人連線暗牌保護" },
+      position: { width: 460 },
       content: `
         <div class="aos-form-grid">
           <div class="form-group">
-            <label>進攻方名稱 Attacker</label>
+            <label>🔵 進攻方名稱 Attacker</label>
             <input type="text" name="atkLabel" value="${foundry.utils.escapeHTML(state.sides.attacker.label)}" />
           </div>
           <div class="form-group">
-            <label>防守方名稱 Defender</label>
+            <label>🔵 進攻方綁定玩家（用於暗牌保護）</label>
+            <select name="atkUser">${buildUserOpts(state.sides.attacker.userId)}</select>
+          </div>
+          <div class="form-group">
+            <label>🔴 防守方名稱 Defender</label>
             <input type="text" name="defLabel" value="${foundry.utils.escapeHTML(state.sides.defender.label)}" />
           </div>
+          <div class="form-group">
+            <label>🔴 防守方綁定玩家（用於暗牌保護）</label>
+            <select name="defUser">${buildUserOpts(state.sides.defender.userId)}</select>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+            <input type="checkbox" name="hideOpponentHand" ${state.hideOpponentHand ? "checked" : ""} />
+            <strong>啟用連線對戰暗牌保護</strong>（非 GM 玩家無法偷看對手未打出的戰術手牌）
+          </label>
           <label style="display:flex;align-items:center;gap:6px;">
             <input type="checkbox" name="announcePhases" ${state.announcePhases ? "checked" : ""} />
-            切換階段時發送聊天室提醒
+            切換階段時發送聊天室規則提醒
           </label>
         </div>
       `,
       ok: {
-        label: "儲存",
+        label: "儲存設定",
         callback: async (event, button) => {
           const f = button.form.elements;
           await BattleTrackerApp.updateState((s) => {
             s.sides.attacker.label = f.atkLabel.value.trim() || "進攻方 Attacker";
+            s.sides.attacker.userId = f.atkUser.value || "";
             s.sides.defender.label = f.defLabel.value.trim() || "防守方 Defender";
+            s.sides.defender.userId = f.defUser.value || "";
+            s.hideOpponentHand = f.hideOpponentHand.checked;
             s.announcePhases = f.announcePhases.checked;
           });
         }
@@ -678,28 +1053,30 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   static async #onResetBattle() {
     const confirmed = await DialogV2.confirm({
       window: { title: "重開新先鋒軍戰局 Reset Spearhead Battle" },
-      content: "<p>確定要將戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回所有 12 張先鋒軍戰術卡與轉折卡嗎？</p>"
+      content: "<p>確定要將戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回目前對戰包的所有 12 張戰術卡與轉折卡嗎？</p>"
     });
     if (!confirmed) return;
 
     const current = BattleTrackerApp.getState();
-    const fresh = createInitialBattleState({
+    const base = createInitialBattleState({
+      battlepackId: current.battlepackId,
       realm: current.realm,
       deployment: current.deployment,
-      sides: {
-        attacker: {
-          ...createInitialBattleState().sides.attacker,
-          label: current.sides.attacker.label
-        },
-        defender: {
-          ...createInitialBattleState().sides.defender,
-          label: current.sides.defender.label
-        }
-      }
+      hideOpponentHand: current.hideOpponentHand,
+      announcePhases: current.announcePhases
     });
-    await BattleTrackerApp.updateState((s) => Object.assign(s, fresh));
+    base.sides.attacker.label = current.sides.attacker.label;
+    base.sides.attacker.userId = current.sides.attacker.userId || "";
+    base.sides.defender.label = current.sides.defender.label;
+    base.sides.defender.userId = current.sides.defender.userId || "";
+    base.turnStartObjectives = captureSceneObjectivesSnapshot();
+
+    await BattleTrackerApp.updateState((s) => {
+      for (const k of Object.keys(s)) delete s[k];
+      Object.assign(s, base);
+    });
     await BattleTrackerApp.resetUnitsForSide("all", { resetRoundAbilities: true });
-    ui.notifications.info("已重置先鋒軍戰局、洗勻雙方 12 張戰術牌庫並重置單位行動狀態！");
+    ui.notifications.info("已重置先鋒軍戰局、洗勻雙方 12 張戰術牌庫並重置全軍狀態！");
   }
 
   static async #onSelectedTokenAction(event, target) {
@@ -716,5 +1093,35 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     else if (act === "retreat") await actor.performRetreat();
     else if (act === "charge") await actor.performCharge();
     else if (act === "fight") await actor.performFight();
+    else if (act === "mortal") {
+      const { AttackFlow } = await import("../dice/attack-flow.mjs");
+      await AttackFlow.promptMortalDamage(actor);
+    }
+  }
+
+  static async #onFocusCombatToken(event, target) {
+    const tokenId = target.dataset.tokenId;
+    const tok = canvas?.tokens?.get(tokenId);
+    if (!tok) return;
+    tok.control({ releaseOthers: true });
+    await canvas.animatePan({ x: tok.center.x, y: tok.center.y, duration: 250 });
+  }
+
+  static async #onCycleTokenStrikeOrder(event, target) {
+    const tokenId = target.dataset.tokenId;
+    const actor = canvas?.tokens?.get(tokenId)?.actor;
+    if (!actor) return;
+    const curr = actor.system.turnState?.strikeOrder || "normal";
+    const next = curr === "normal" ? "first" : curr === "first" ? "last" : "normal";
+    await actor.update({ "system.turnState.strikeOrder": next });
+    BattleTrackerApp.refreshIfOpen();
+  }
+
+  static async #onToggleTokenFought(event, target) {
+    const tokenId = target.dataset.tokenId;
+    const actor = canvas?.tokens?.get(tokenId)?.actor;
+    if (!actor) return;
+    await actor.update({ "system.turnState.fought": !actor.system.turnState?.fought });
+    BattleTrackerApp.refreshIfOpen();
   }
 }

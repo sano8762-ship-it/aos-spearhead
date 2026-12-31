@@ -37,6 +37,7 @@ export class UnitDataModel extends foundry.abstract.TypeDataModel {
       reinforcementUsed: new BooleanField({ initial: false }),
       regimentAbility: new StringField({ initial: "" }),
       enhancement: new StringField({ initial: "" }),
+      forceKey: new StringField({ initial: "" }),
       side: new StringField({
         initial: "attacker",
         choices: ["attacker", "defender", "neutral"]
@@ -48,6 +49,10 @@ export class UnitDataModel extends foundry.abstract.TypeDataModel {
         shot: new BooleanField({ initial: false }),
         charged: new BooleanField({ initial: false }),
         fought: new BooleanField({ initial: false }),
+        strikeOrder: new StringField({
+          initial: "normal",
+          choices: ["normal", "first", "last"]
+        }),
         controlBonus: new NumberField({ initial: 0, integer: true })
       }),
       base: new SchemaField({

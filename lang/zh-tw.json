@@ -43,6 +43,7 @@
     },
     "Controls": {
       "BattleTracker": "開啟先鋒戰局追蹤面板 (Battle Tracker)",
+      "RulesJournal": "開啟先鋒戰棋規則與操作手冊日誌 (Rules Journal)",
       "ToggleCombatAuras": "切換全場 3\" 近戰範圍光環 (Toggle 3\" Combat Range)",
       "MeasureBaseToBase": "測量選取與目標底盤邊緣距離 (Base-to-Base Distance)",
       "GenerateBattlefield": "一鍵生成 30\"×22.4\" 標準無網格戰場",

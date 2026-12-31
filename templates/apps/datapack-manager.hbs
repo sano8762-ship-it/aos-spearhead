@@ -2,11 +2,14 @@
   <header class="aos-tracker-top">
     <div>
       <strong style="font-size:15px;">先鋒軍資料包與軍團匯入器</strong>
-      <span class="turn-sub">（已註冊 {{totalRegistered}} 支編制 ｜ 牌組狀態：{{#if hasCustomDecks}}🟢 已載入擴充牌組{{else}}⚪ 預設通用卡號{{/if}}）</span>
+      <span class="turn-sub">（已註冊 {{totalRegistered}} 支編制 ｜ 牌組：{{#if hasCustomDecks}}🟢 {{#if battlepackSummary}}{{battlepackSummary}}{{else}}已載入擴充牌組{{/if}}{{else}}⚪ 預設通用卡號{{/if}}）</span>
     </div>
     <div class="tracker-top-btns">
       <button type="button" class="aos-sm-btn gold" data-action="uploadJsonFile">
         <i class="fa-solid fa-file-arrow-up"></i> 載入本機 .json 合集包
+      </button>
+      <button type="button" class="aos-sm-btn" data-action="syncJournalsToWorld" title="將核心規則書、卡牌圖鑑與陣營規則寫入 FVTT 日誌 (Journal)">
+        <i class="fa-solid fa-book-journal-whills"></i> 寫入規則至日誌
       </button>
       {{#if hasCustomDecks}}
         <button type="button" class="aos-sm-btn purple" data-action="applyDecksToWorld">
@@ -32,9 +35,9 @@
         <label class="aos-section-card" style="display:flex;gap:10px;padding:9px 12px;align-items:flex-start;cursor:pointer;border-left:5px solid {{f.color}};">
           <input type="checkbox" name="forceKey" value="{{f.key}}" style="margin-top:4px;" />
           <div style="flex:1;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="font-size:14px;">{{f.folderName}}</strong>
-              <span class="w-tag">{{f.alliance}} · {{f.unitCount}} 單位</span>
+              <span class="w-tag">{{f.alliance}} · {{f.unitCount}} 單位{{#if f.regimentCount}} · {{f.regimentCount}}編隊/{{f.enhancementCount}}強化{{/if}}</span>
             </div>
             {{#if f.battleTraitSummary}}
               <div style="font-size:12px;color:#5b461b;margin-top:2px;"><strong>戰鬥特質：</strong>{{f.battleTraitSummary}}</div>
@@ -46,7 +49,7 @@
     {{else}}
       <div class="aos-section-card" style="padding:18px;text-align:center;">
         <p style="font-weight:700;margin-bottom:6px;">目前尚未載入任何先鋒軍陣營資料包</p>
-        <p class="aos-rule-hint">本公開系統僅包含純規則與自動化機制（無官方版權單位文本）。<br/>請在 Foundry VTT 啟用您的<strong>自用先鋒軍擴充模組 (`aos-spearhead-pack`)</strong>，或點擊右上角<strong>「載入本機 .json 合集包」</strong>選取自用合集檔案！</p>
+        <p class="aos-rule-hint">本公開系統僅包含純規則與自動化機制（無官方版權單位文本）。<br/>請在 Foundry VTT 啟用您的<strong>自用先鋒軍擴充模組 (<code>aos-spearhead-pack</code>)</strong>，或點擊右上角<strong>「載入本機 .json 合集包」</strong>選取自用合集檔案！</p>
       </div>
     {{/if}}
   </div>

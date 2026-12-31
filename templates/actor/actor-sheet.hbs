@@ -66,7 +66,7 @@
           </div>
 
           <div class="pool-group">
-            <label>單位總生命池 Health Pool</label>
+            <label>單位總生命池 Health</label>
             <div class="pool-inputs">
               <input type="number" name="system.health.value" value="{{system.health.value}}" min="0" />
               <span>/</span>
@@ -78,18 +78,19 @@
           </div>
 
           <div class="pool-group quick-hp-btns">
-            <label>快速扣血/治療 (Shift+點治療可復活模型)</label>
+            <label>扣血 ／ 治療 ／ 復活模型</label>
             <div class="btn-strip">
               <button type="button" class="hp-btn dmg" data-action="adjustHealth" data-delta="-1">-1</button>
               <button type="button" class="hp-btn dmg" data-action="adjustHealth" data-delta="-2">-2</button>
               <button type="button" class="hp-btn dmg" data-action="adjustHealth" data-delta="-3">-3</button>
-              <button type="button" class="hp-btn heal" data-action="adjustHealth" data-delta="1">+1</button>
-              <button type="button" class="hp-btn heal" data-action="adjustHealth" data-delta="3">+3</button>
+              <button type="button" class="hp-btn heal" data-action="adjustHealth" data-delta="1" title="治療現存受傷模型 1 點生命">+1血</button>
+              <button type="button" class="hp-btn heal" data-action="adjustHealth" data-delta="3" title="治療現存受傷模型 3 點生命">+3血</button>
+              <button type="button" class="hp-btn revive" data-action="reviveModel" title="復活 1 名陣亡模型回場 (+1 Model)">+1模型</button>
             </div>
           </div>
 
           <div class="pool-group total-control-box">
-            <label>目前總控制分</label>
+            <label>總控制分</label>
             <div class="control-score-pill">{{system.totalControlScore}}</div>
           </div>
         </div>
@@ -102,14 +103,22 @@
           </label>
           <label class="flag-chip {{#if system.isReinforcements}}active teal{{/if}}">
             <input type="checkbox" name="system.isReinforcements" {{checked system.isReinforcements}} />
-            <i class="fa-solid fa-people-group"></i> 增援單位 Reinforcements
+            <i class="fa-solid fa-people-group"></i> 增援 Reinforcements
           </label>
           {{#if system.isReinforcements}}
             <label class="flag-chip {{#if system.reinforcementUsed}}active used{{/if}}">
               <input type="checkbox" name="system.reinforcementUsed" {{checked system.reinforcementUsed}} />
-              已呼叫過增援 Used
+              已增援 Used
             </label>
           {{/if}}
+          {{#if hasForceLoadoutOptions}}
+            <button type="button" class="aos-sm-btn gold" data-action="pickSpearheadLoadout" style="height:22px;font-size:11px;padding:0 7px;">
+              <i class="fa-solid fa-sliders"></i> 戰前選配 (2選1/4選1)
+            </button>
+          {{/if}}
+          <button type="button" class="aos-sm-btn" data-action="openForceJournal" style="height:22px;font-size:11px;padding:0 7px;" title="開啟本軍團或核心規則日誌">
+            <i class="fa-solid fa-book-open"></i> 規則日誌
+          </button>
           <span class="base-badge" title="底盤規格與換算英吋">
             <i class="fa-solid fa-circle-dot"></i> {{system.base.preset}} ({{system.baseWidthInches}}"×{{system.baseHeightInches}}")
           </span>
@@ -120,27 +129,33 @@
     <!-- Quick Core Spearhead Actions Strip -->
     <section class="aos-core-actions-bar">
       <button type="button" class="core-btn {{#if system.turnState.moved}}done{{/if}}" data-action="coreAction" data-core="move">
-        <i class="fa-solid fa-shoe-prints"></i> 一般移動 ({{system.move}}")
+        <i class="fa-solid fa-shoe-prints"></i> 移動 ({{system.move}}")
       </button>
       <button type="button" class="core-btn {{#if system.turnState.ran}}done{{/if}}" data-action="coreAction" data-core="run">
-        <i class="fa-solid fa-person-running"></i> 奔跑 Run (+D6")
+        <i class="fa-solid fa-person-running"></i> 奔跑 (+D6")
       </button>
       <button type="button" class="core-btn {{#if system.turnState.retreated}}done{{/if}}" data-action="coreAction" data-core="retreat">
-        <i class="fa-solid fa-person-walking-arrow-loop-left"></i> 撤退 Retreat (D3致命)
+        <i class="fa-solid fa-person-walking-arrow-loop-left"></i> 撤退 (D3致命)
       </button>
       <button type="button" class="core-btn orange {{#if system.turnState.charged}}done{{/if}}" data-action="coreAction" data-core="charge">
-        <i class="fa-solid fa-bolt"></i> 衝鋒 Charge (2D6")
+        <i class="fa-solid fa-bolt"></i> 衝鋒 (2D6")
       </button>
       <button type="button" class="core-btn red {{#if system.turnState.fought}}done{{/if}}" data-action="coreAction" data-core="fight">
-        <i class="fa-solid fa-gavel"></i> 近戰推進 Fight (3")
+        <i class="fa-solid fa-gavel"></i> 近戰 (3")
+      </button>
+      <button type="button" class="core-btn" data-action="promptMortal" title="承受技能/法術/轉折卡致命傷並擲守護骰">
+        <i class="fa-solid fa-bolt-lightning"></i> 致命傷
       </button>
       {{#if system.isReinforcements}}
         <button type="button" class="core-btn teal" data-action="coreAction" data-core="reinforce" {{#if system.reinforcementUsed}}disabled{{/if}}>
           <i class="fa-solid fa-rotate-left"></i> 呼叫增援
         </button>
       {{/if}}
+      <select name="system.turnState.strikeOrder" style="height:26px;font-size:11.5px;font-weight:700;" title="近戰階段先後攻狀態">
+        {{selectOptions strikeOrderChoices selected=system.turnState.strikeOrder}}
+      </select>
       <button type="button" class="core-btn subtle" data-action="resetTurnState" title="重置本回合行動狀態">
-        <i class="fa-solid fa-eraser"></i> 重置回合
+        <i class="fa-solid fa-eraser"></i> 重置
       </button>
     </section>
 
@@ -150,7 +165,7 @@
         <i class="fa-solid fa-scroll"></i> 戰爭卷軸 Warscroll
       </button>
       <button type="button" class="aos-tab-btn {{#if (eq activeTab 'spearhead')}}active{{/if}}" data-action="switchTab" data-tab="spearhead">
-        <i class="fa-solid fa-shield-halved"></i> 先鋒軍配置與狀態
+        <i class="fa-solid fa-shield-halved"></i> 先鋒特質與戰前選配 ({{spearheadLoadout.length}})
       </button>
       <button type="button" class="aos-tab-btn {{#if (eq activeTab 'base')}}active{{/if}}" data-action="switchTab" data-tab="base">
         <i class="fa-solid fa-ruler-combined"></i> 底盤與光環 Base & Auras
@@ -167,9 +182,16 @@
         <div class="aos-section-card">
           <div class="aos-section-header blue">
             <h3><i class="fa-solid fa-bullseye"></i> 遠程武器 Ranged Weapons</h3>
-            <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="weapon" data-subtype="ranged">
-              <i class="fa-solid fa-plus"></i> 新增遠程武器
-            </button>
+            <div class="header-btn-group">
+              {{#if (gt rangedWeapons.length 1)}}
+                <button type="button" class="aos-add-btn gold" data-action="rollAllWeapons" data-weapon-type="ranged" title="依序擲出所有遠程武器">
+                  <i class="fa-solid fa-dice"></i> 全部遠程齊射
+                </button>
+              {{/if}}
+              <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="weapon" data-subtype="ranged">
+                <i class="fa-solid fa-plus"></i> 新增遠程武器
+              </button>
+            </div>
           </div>
           {{#if rangedWeapons.length}}
             <table class="aos-weapon-table">
@@ -229,9 +251,16 @@
         <div class="aos-section-card">
           <div class="aos-section-header red">
             <h3><i class="fa-solid fa-khanda"></i> 近戰武器 Melee Weapons</h3>
-            <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="weapon" data-subtype="melee">
-              <i class="fa-solid fa-plus"></i> 新增近戰武器
-            </button>
+            <div class="header-btn-group">
+              {{#if (gt meleeWeapons.length 1)}}
+                <button type="button" class="aos-add-btn gold" data-action="rollAllWeapons" data-weapon-type="melee" title="依序擲出所有近戰武器">
+                  <i class="fa-solid fa-dice"></i> 全部近戰連擊
+                </button>
+              {{/if}}
+              <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="weapon" data-subtype="melee">
+                <i class="fa-solid fa-plus"></i> 新增近戰武器
+              </button>
+            </div>
           </div>
           {{#if meleeWeapons.length}}
             <table class="aos-weapon-table">
@@ -337,6 +366,44 @@
           </div>
         </div>
 
+        <!-- Inline Quick View of Mounted Battle Traits / Regiment / Enhancement on General -->
+        {{#if spearheadLoadout.length}}
+          <div class="aos-section-card">
+            <div class="aos-section-header gold">
+              <h3><i class="fa-solid fa-medal"></i> 已掛載陣營特質／編隊技能／將領強化</h3>
+              {{#if hasForceLoadoutOptions}}
+                <button type="button" class="aos-add-btn" data-action="pickSpearheadLoadout">
+                  <i class="fa-solid fa-sliders"></i> 更換戰前選配 (2選1 / 4選1)
+                </button>
+              {{/if}}
+            </div>
+            <div class="aos-abilities-grid">
+              {{#each spearheadLoadout as |ab|}}
+                <article class="aos-ability-box draggable {{#if ab.system.used}}is-used{{/if}}" data-item-id="{{ab.id}}">
+                  <header class="ab-bar" style="background: {{ab.system.colorHex}};">
+                    <span class="ab-timing">{{ab.system.categoryLabel}} · {{#if ab.system.timingDetail}}{{ab.system.timingDetail}}{{else}}{{ab.system.timingLabel}}{{/if}}</span>
+                    <div class="ab-controls">
+                      {{#if (ne ab.system.oncePer "none")}}
+                        <button type="button" class="ab-btn" data-action="toggleAbilityUsed">
+                          {{#if ab.system.used}}<i class="fa-solid fa-square-check"></i> 已用{{else}}<i class="fa-regular fa-square"></i> 可用{{/if}}
+                        </button>
+                      {{/if}}
+                      <button type="button" class="ab-btn" data-action="useAbility"><i class="fa-solid fa-comment-dots"></i> 發動</button>
+                      <a data-action="editItem"><i class="fa-solid fa-pen"></i></a>
+                    </div>
+                  </header>
+                  <div class="ab-content">
+                    <h4 class="ab-name">{{ab.name}}</h4>
+                    {{#if ab.system.oncePerLabel}}<div class="ab-once">{{ab.system.oncePerLabel}}</div>{{/if}}
+                    {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{ab.system.declare}}}</div>{{/if}}
+                    <div class="ab-effect"><strong>效果：</strong>{{{ab.system.effect}}}</div>
+                  </div>
+                </article>
+              {{/each}}
+            </div>
+          </div>
+        {{/if}}
+
         <!-- Keywords Footer Bar (Official Warscroll Bottom Strip) -->
         <div class="aos-keywords-bar">
           <label>關鍵字 KEYWORDS</label>
@@ -348,10 +415,18 @@
       <section class="aos-tab-panel {{#if (eq activeTab 'spearhead')}}active{{/if}}" data-tab-panel="spearhead">
         <div class="aos-section-card">
           <div class="aos-section-header gold">
-            <h3><i class="fa-solid fa-medal"></i> 先鋒軍團技能與將領強化 (Regiment Abilities & Enhancements)</h3>
+            <h3><i class="fa-solid fa-medal"></i> 陣營戰鬥特質、編隊技能 (2選1) 與將領強化 (4選1)</h3>
             <div class="header-btn-group">
+              {{#if hasForceLoadoutOptions}}
+                <button type="button" class="aos-add-btn dark" data-action="pickSpearheadLoadout">
+                  <i class="fa-solid fa-sliders"></i> 開啟戰前選配選單
+                </button>
+              {{/if}}
+              <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="ability" data-subtype="battleTrait">
+                <i class="fa-solid fa-plus"></i> 戰鬥特質
+              </button>
               <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="ability" data-subtype="regiment">
-                <i class="fa-solid fa-plus"></i> 軍團技能
+                <i class="fa-solid fa-plus"></i> 編隊技能
               </button>
               <button type="button" class="aos-add-btn" data-action="createItem" data-item-type="ability" data-subtype="enhancement">
                 <i class="fa-solid fa-plus"></i> 將領強化
@@ -361,11 +436,11 @@
 
           <div class="aos-form-grid two-col" style="padding:10px;">
             <div class="form-group">
-              <label>本場選用軍團技能名稱 Regiment Ability</label>
-              <input type="text" name="system.regimentAbility" value="{{system.regimentAbility}}" placeholder="開戰前二選一之軍團技能" />
+              <label>本場選用編隊技能 Regiment Ability (2 選 1)</label>
+              <input type="text" name="system.regimentAbility" value="{{system.regimentAbility}}" placeholder="開戰前二選一之編隊技能" />
             </div>
             <div class="form-group">
-              <label>本場將領強化名稱 Enhancement</label>
+              <label>本場將領強化 Enhancement (4 選 1)</label>
               <input type="text" name="system.enhancement" value="{{system.enhancement}}" placeholder="開戰前四選一之將領強化" />
             </div>
           </div>
@@ -374,8 +449,13 @@
             {{#each spearheadLoadout as |ab|}}
               <article class="aos-ability-box draggable {{#if ab.system.used}}is-used{{/if}}" data-item-id="{{ab.id}}">
                 <header class="ab-bar" style="background: {{ab.system.colorHex}};">
-                  <span class="ab-timing">{{ab.system.categoryLabel}} · {{ab.system.timingLabel}}</span>
+                  <span class="ab-timing">{{ab.system.categoryLabel}} · {{#if ab.system.timingDetail}}{{ab.system.timingDetail}}{{else}}{{ab.system.timingLabel}}{{/if}}</span>
                   <div class="ab-controls">
+                    {{#if (ne ab.system.oncePer "none")}}
+                      <button type="button" class="ab-btn" data-action="toggleAbilityUsed">
+                        {{#if ab.system.used}}<i class="fa-solid fa-square-check"></i> 已用{{else}}<i class="fa-regular fa-square"></i> 可用{{/if}}
+                      </button>
+                    {{/if}}
                     <button type="button" class="ab-btn" data-action="useAbility"><i class="fa-solid fa-comment-dots"></i> 發動</button>
                     <a data-action="editItem"><i class="fa-solid fa-pen"></i></a>
                     <a data-action="deleteItem"><i class="fa-solid fa-trash"></i></a>
@@ -383,12 +463,13 @@
                 </header>
                 <div class="ab-content">
                   <h4 class="ab-name">{{ab.name}}</h4>
+                  {{#if ab.system.oncePerLabel}}<div class="ab-once">{{ab.system.oncePerLabel}}</div>{{/if}}
                   {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{ab.system.declare}}}</div>{{/if}}
                   <div class="ab-effect"><strong>效果：</strong>{{{ab.system.effect}}}</div>
                 </div>
               </article>
             {{else}}
-              <p class="aos-empty-hint">可點擊右上角新增本場選擇的「軍團技能」或「將領強化」條目。</p>
+              <p class="aos-empty-hint">可點擊上方「開啟戰前選配選單」一鍵掛載，或手動新增「戰鬥特質 / 編隊技能 / 將領強化」卡片。</p>
             {{/each}}
           </div>
         </div>
@@ -403,9 +484,17 @@
             <label><input type="checkbox" name="system.turnState.charged" {{checked system.turnState.charged}} /> 本回合已衝鋒 Charged（觸發衝鋒武器加成）</label>
             <label><input type="checkbox" name="system.turnState.fought" {{checked system.turnState.fought}} /> 已近戰攻擊 Fought</label>
           </div>
-          <div class="form-group" style="margin-top:10px;max-width:260px;">
-            <label>臨時總控制分修正 (如：神聖號令 +5)</label>
-            <input type="number" name="system.turnState.controlBonus" value="{{system.turnState.controlBonus}}" />
+          <div class="aos-form-grid two-col" style="margin-top:10px;max-width:480px;">
+            <div class="form-group">
+              <label>近戰階段先後攻狀態 Strike Order</label>
+              <select name="system.turnState.strikeOrder">
+                {{selectOptions strikeOrderChoices selected=system.turnState.strikeOrder}}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>臨時總控制分修正 (如：神聖感召 +D6)</label>
+              <input type="number" name="system.turnState.controlBonus" value="{{system.turnState.controlBonus}}" />
+            </div>
           </div>
         </div>
       </section>

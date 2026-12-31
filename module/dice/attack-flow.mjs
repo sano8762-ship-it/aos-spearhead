@@ -3,6 +3,9 @@ import { measureEdgeToEdgeInches } from "../canvas/measurement.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
+/** Local session guard preventing accidental double-click damage application by any client */
+const locallyResolvedMessages = new Set();
+
 /**
  * Helper to resolve an Actor or Token Actor from a UUID string.
  */
@@ -18,12 +21,18 @@ async function resolveActorFromUuid(uuid) {
 /**
  * Render die pips HTML with color highlights for Crits (6), Successes, and Fails.
  */
-function formatDicePips(results, targetValue, { highlightSixAsCrit = false } = {}) {
+function formatDicePips(
+  results,
+  targetValue,
+  { highlightSixAsCrit = false, onlySixes = false, fail1To3 = false } = {}
+) {
   return results
     .map((r) => {
       let cls = "fail";
+      const minPass = fail1To3 ? Math.max(4, targetValue) : targetValue;
       if (r === 6 && highlightSixAsCrit) cls = "crit";
-      else if (r === 6 || (r !== 1 && r >= targetValue)) cls = "hit";
+      else if (r === 6) cls = "hit";
+      else if (!onlySixes && r !== 1 && r >= minPass) cls = "hit";
       return `<span class="die-pip ${cls}">${r}</span>`;
     })
     .join("");
@@ -46,7 +55,6 @@ async function evaluateRepeatedDamage(damageExpr, count, bonusPerHit = 0) {
     };
   }
 
-  // Dice formula per hit, e.g.count * (d3 + bonus)
   const terms = Array.from({ length: count }, () =>
     bonusPerHit !== 0 ? `(${clean} + ${bonusPerHit})` : `(${clean})`
   ).join(" + ");
@@ -59,9 +67,151 @@ async function evaluateRepeatedDamage(damageExpr, count, bonusPerHit = 0) {
 }
 
 /**
+ * Mark a chat card as resolved (persisted if author/GM, plus local session set & socket sync).
+ */
+async function checkAndMarkCardResolved(message, rootEl, actionLabel = "結算") {
+  const alreadyResolved =
+    Boolean(message.flags?.[SYSTEM_ID]?.resolved) || locallyResolvedMessages.has(message.id);
+
+  if (alreadyResolved) {
+    const proceed = await DialogV2.confirm({
+      window: { title: "防重複結算保護" },
+      content: `<p>此聊天室卡片已經執行過<strong>「${actionLabel}」</strong>！<br/>確定要強制再執行一次嗎？（避免手滑重複扣血）</p>`
+    });
+    if (!proceed) return false;
+  }
+
+  locallyResolvedMessages.add(message.id);
+  rootEl?.querySelectorAll("[data-aos-action]").forEach((b) => {
+    b.classList.add("is-resolved");
+    b.style.opacity = "0.6";
+  });
+
+  if (game.user?.isGM || message.isAuthor) {
+    await message.update({ [`flags.${SYSTEM_ID}.resolved`]: true });
+  } else {
+    game.socket?.emit(`system.${SYSTEM_ID}`, {
+      type: "markChatCardResolved",
+      messageId: message.id
+    });
+  }
+  return true;
+}
+
+/**
  * Full AoS 4th Edition Spearhead Attack Sequence & Interactive Save/Ward/Damage Resolver.
  */
 export class AttackFlow {
+  /**
+   * Sequentially open Attack Dialogs for all Ranged or all Melee weapons on a Unit.
+   */
+  static async rollAllWeapons(attackerActor, weaponType = "melee") {
+    const weapons = Array.from(attackerActor.items).filter(
+      (i) => i.type === "weapon" && i.system.weaponType === weaponType
+    );
+    if (!weapons.length) {
+      ui.notifications.warn("此單位沒有該類型的武器！");
+      return;
+    }
+    for (const w of weapons) {
+      const res = await AttackFlow.promptAndRoll(attackerActor, w);
+      if (res === "cancel" || res === null) break;
+    }
+  }
+
+  /**
+   * Quick Mortal Damage Dialog (for Spells, Prayers, Twists, Arcane Bolt, Traps, etc.)
+   * Posts an interactive Mortal Damage Pool card allowing 1-click Ward save & HP deduction!
+   */
+  static async promptMortalDamage(actor) {
+    if (!actor || actor.type !== "unit") return;
+    return DialogV2.wait({
+      window: {
+        title: `致命傷結算 (Mortal Damage) — ${actor.name}`,
+        icon: "fa-solid fa-bolt-lightning"
+      },
+      position: { width: 420 },
+      content: `
+        <div class="aos-form-grid">
+          <p class="aos-rule-hint">用於技能、法術、祈禱或轉折卡（如 <em>火焰之環 D3</em>、<em>秘法飛彈 D3</em>）造成的<strong>致命傷 (Mortal Damage)</strong>。將自動發送聊天室卡片供擲守護骰（Ward）並自動扣血。</p>
+          <div class="form-group">
+            <label>致命傷數值或骰式 Formula（如 <code>1d3</code>、<code>2</code>、<code>1d6</code>）</label>
+            <input type="text" name="formula" value="1d3" />
+          </div>
+          <div class="form-group">
+            <label>來源名稱 Source（選填）</label>
+            <input type="text" name="sourceLabel" placeholder="例如：秘法飛彈 / 轉折卡 / 技能反噬" />
+          </div>
+        </div>
+      `,
+      buttons: [
+        {
+          action: "roll",
+          label: "產生致命傷結算卡",
+          icon: "fa-solid fa-bolt",
+          default: true,
+          callback: async (event, button) => {
+            const rawFormula = button.form.elements.formula.value.trim() || "1d3";
+            const src = button.form.elements.sourceLabel.value.trim() || "技能／環境致命傷";
+            const roll = await new foundry.dice.Roll(rawFormula).evaluate();
+            const mortal = Math.max(0, roll.total);
+            const ward = actor.system.ward || 0;
+
+            await ChatMessage.create({
+              speaker: ChatMessage.getSpeaker({ actor }),
+              rolls: [roll],
+              flags: {
+                [SYSTEM_ID]: {
+                  cardType: "mortalPool",
+                  targetActorUuid: actor.token?.uuid ?? actor.uuid,
+                  pendingDamage: mortal,
+                  ward,
+                  resolved: mortal === 0
+                }
+              },
+              content: `
+                <div class="aos-chat-card aos-save-card">
+                  <header class="aos-card-header phase-orange">
+                    <span class="phase-tag">致命傷池結算 Mortal Damage · ${foundry.utils.escapeHTML(src)}</span>
+                    <h4>${actor.name} 遭受 ${mortal} 點致命傷 (${foundry.utils.escapeHTML(rawFormula)})</h4>
+                  </header>
+                  <div class="aos-card-body">
+                    <div class="aos-attack-outcome">
+                      <div class="pool-total">待分配致命傷池：<strong>${mortal} 點</strong>（無視一般豁免 Save）</div>
+                    </div>
+                    ${
+                      mortal > 0
+                        ? `<div class="aos-chat-actions">
+                             ${
+                               ward >= 2
+                                 ? `<button type="button" class="aos-chat-btn primary" data-aos-action="rollMortalWard">
+                                      <i class="fa-solid fa-shield-heart"></i> 擲守護 Ward (${ward}+) 並套用
+                                    </button>`
+                                 : ""
+                             }
+                             <button type="button" class="aos-chat-btn" data-aos-action="rollTempWard5" title="死戰到底 Fight to the Last (5+)">
+                               臨時守護 (5+)
+                             </button>
+                             <button type="button" class="aos-chat-btn" data-aos-action="rollTempWard6" title="荊棘護盾 Shield of Thorns (6+)">
+                               臨時守護 (6+)
+                             </button>
+                             <button type="button" class="aos-chat-btn danger" data-aos-action="applyPoolDamage">
+                               <i class="fa-solid fa-heart-crack"></i> 直接套用 ${mortal} 點扣血
+                             </button>
+                           </div>`
+                        : `<p class="aos-rule-hint">本次未造成致命傷。</p>`
+                    }
+                  </div>
+                </div>
+              `
+            });
+          }
+        },
+        { action: "cancel", label: "取消" }
+      ]
+    });
+  }
+
   /**
    * Open the Attack Configuration Dialog and execute Hit & Wound rolls.
    */
@@ -69,12 +219,10 @@ export class AttackFlow {
     const wSys = weaponItem.system;
     const aSys = attackerActor.system;
 
-    // Warn on Run / Retreat restrictions
     if (wSys.weaponType === "ranged" && (aSys.turnState?.ran || aSys.turnState?.retreated)) {
       ui.notifications.warn(`提醒：【${attackerActor.name}】本回合已奔跑或撤退，通常不可進行射擊！`);
     }
 
-    // Detect Target Token if selected by user ("T" key)
     const targetToken = game.user?.targets?.first() ?? null;
     const targetActor = targetToken?.actor ?? null;
     const attackerToken =
@@ -96,13 +244,11 @@ export class AttackFlow {
       `;
     }
 
-    // Default model count = min(weapon equipped models, living models in unit)
     const aliveModels = Math.max(1, aSys.models?.value ?? 1);
     const defaultModels = Math.min(aliveModels, Math.max(1, wSys.equippedModels ?? 1));
     const defaultChampion = Boolean(wSys.hasChampionBonus && !wSys.abilities.companion);
     const defaultCharged = Boolean(aSys.turnState?.charged);
 
-    // Auto-detect Anti-X (+1 Rend) against target keywords or CHARGE state
     const antiKw = (wSys.abilities.antiKeyword || "").trim().toUpperCase();
     let defaultAntiTriggered = false;
     if (antiKw && targetActor?.type === "unit") {
@@ -151,7 +297,7 @@ export class AttackFlow {
           </div>
           <div class="form-group">
             <label>每模型額外攻擊修正 (+/- Atk)</label>
-            <input type="number" name="extraAttacks" value="0" ${wSys.abilities.companion ? 'title="夥伴武器不受友方增益影響"' : ""} />
+            <input type="number" name="extraAttacks" value="0" ${wSys.abilities.companion ? 'title="夥伴武器不受友方正面增益影響"' : ""} />
           </div>
           <div class="form-group">
             <label>額外命中修正 Hit Mod (總和上限 ±1)</label>
@@ -178,7 +324,7 @@ export class AttackFlow {
           </label>
           <label>
             <input type="checkbox" name="allOutAttack" ${wSys.abilities.companion ? "disabled" : ""} />
-            全力攻擊 All-out Attack (+1 Hit)${wSys.abilities.companion ? " [夥伴武器不適用]" : ""}
+            命中 +1 增益 (如狂怒 / 全力攻擊)${wSys.abilities.companion ? " [夥伴不適用]" : ""}
           </label>
           <label>
             <input type="checkbox" name="targetInCover" />
@@ -200,6 +346,14 @@ export class AttackFlow {
                  </label>`
               : ""
           }
+          <label>
+            <input type="checkbox" name="onlySixesHit" />
+            <strong>僅未修正 6 命中</strong>（如：濃煙繚繞 Wreathed in Smoke／臥倒掩蔽 Go to Ground）
+          </label>
+          <label>
+            <input type="checkbox" name="failOn1To3" />
+            <strong>未修正 1～3 必敗</strong>（如：半透明軀體 Translucent Flesh）
+          </label>
         </div>
       </div>
     `;
@@ -209,7 +363,7 @@ export class AttackFlow {
         title: `攻擊擲骰 — ${attackerActor.name}：${weaponItem.name}`,
         icon: "fa-solid fa-dice-d6"
       },
-      position: { width: 520 },
+      position: { width: 540 },
       content: dialogContent,
       buttons: [
         {
@@ -235,7 +389,9 @@ export class AttackFlow {
               targetInCover: Boolean(f.targetInCover?.checked),
               guardedHero: Boolean(f.guardedHero?.checked),
               attackerCharged: Boolean(f.attackerCharged?.checked),
-              antiTriggered: Boolean(f.antiTriggered?.checked)
+              antiTriggered: Boolean(f.antiTriggered?.checked),
+              onlySixesHit: Boolean(f.onlySixesHit?.checked),
+              failOn1To3: Boolean(f.failOn1To3?.checked)
             });
           }
         },
@@ -255,7 +411,6 @@ export class AttackFlow {
     const wSys = weaponItem.system;
     const allRolls = [];
 
-    // Mark shot / fought state
     if (attackerActor.type === "unit") {
       if (wSys.weaponType === "ranged") {
         await attackerActor.update({ "system.turnState.shot": true });
@@ -300,14 +455,18 @@ export class AttackFlow {
     if (wSys.abilities.companion && rawHitMod > 0) rawHitMod = 0;
 
     const netHitMod = Math.min(1, Math.max(-1, rawHitMod));
-    const effectiveHitTarget = Math.min(6, Math.max(2, wSys.hit - netHitMod));
+    const baseHitTarget = Math.min(6, Math.max(2, wSys.hit - netHitMod));
+    const effectiveHitTarget = cfg.onlySixesHit
+      ? 6
+      : cfg.failOn1To3
+        ? Math.max(4, baseHitTarget)
+        : baseHitTarget;
 
     const netWoundMod = Math.min(1, Math.max(-1, cfg.customWoundMod));
-    const effectiveWoundTarget = Math.min(6, Math.max(2, wSys.wound - netWoundMod));
+    const baseWoundTarget = Math.min(6, Math.max(2, wSys.wound - netWoundMod));
+    const effectiveWoundTarget = cfg.failOn1To3 ? Math.max(4, baseWoundTarget) : baseWoundTarget;
 
-    const effectiveRend =
-      wSys.rend + cfg.extraRend + (cfg.antiTriggered ? 1 : 0);
-
+    const effectiveRend = wSys.rend + cfg.extraRend + (cfg.antiTriggered ? 1 : 0);
     const damageBonus =
       cfg.extraDamage + (cfg.attackerCharged && wSys.abilities.chargePlusDamage ? 1 : 0);
 
@@ -320,7 +479,7 @@ export class AttackFlow {
     let normalHitCount = 0;
     for (const r of hitResults) {
       if (r === 6) critCount++;
-      else if (r !== 1 && r >= effectiveHitTarget) normalHitCount++;
+      else if (!cfg.onlySixesHit && r !== 1 && r >= effectiveHitTarget) normalHitCount++;
     }
 
     // 4. Apply Weapon Crit Traits
@@ -374,6 +533,11 @@ export class AttackFlow {
       damageBonus !== 0 ? `${wSys.damage}${damageBonus > 0 ? `+${damageBonus}` : damageBonus}` : `${wSys.damage}`;
 
     const hasPendingResolution = totalWoundsToSave > 0 || critMortalDamage > 0;
+    const hitRuleTag = cfg.onlySixesHit
+      ? " [僅未修正6命中]"
+      : cfg.failOn1To3
+        ? " [1~3必敗]"
+        : "";
 
     const cardContent = `
       <div class="aos-chat-card aos-attack-card">
@@ -385,10 +549,10 @@ export class AttackFlow {
         <div class="aos-card-body">
           <div class="aos-roll-step">
             <div class="step-head">
-              <span><strong>1. 命中擲骰 Hit Roll</strong>（目標 <b>${effectiveHitTarget}+</b>${netHitMod ? `，淨修正 ${netHitMod > 0 ? `+${netHitMod}` : netHitMod}` : ""}）</span>
+              <span><strong>1. 命中擲骰 Hit Roll</strong>（目標 <b>${effectiveHitTarget}+</b>${hitRuleTag}${netHitMod && !cfg.onlySixesHit ? `，淨修正 ${netHitMod > 0 ? `+${netHitMod}` : netHitMod}` : ""}）</span>
               <span>攻擊數：${attacksBreakdown}</span>
             </div>
-            <div class="dice-tray">${formatDicePips(hitResults, effectiveHitTarget, { highlightSixAsCrit: true })}</div>
+            <div class="dice-tray">${formatDicePips(hitResults, effectiveHitTarget, { highlightSixAsCrit: true, onlySixes: cfg.onlySixesHit, fail1To3: cfg.failOn1To3 })}</div>
             <div class="step-summary">
               一般命中 <b>${normalHitCount}</b> ｜ 暴擊(6) <b>${critCount}</b>
               ${critNote ? `<div class="crit-callout">${critNote}</div>` : ""}
@@ -402,7 +566,7 @@ export class AttackFlow {
                      <span><strong>2. 造傷擲骰 Wound Roll</strong>（目標 <b>${effectiveWoundTarget}+</b>${netWoundMod ? `，淨修正 ${netWoundMod > 0 ? `+${netWoundMod}` : netWoundMod}` : ""}）</span>
                      <span>擲 ${woundDiceCount} 顆</span>
                    </div>
-                   <div class="dice-tray">${formatDicePips(woundResults, effectiveWoundTarget)}</div>
+                   <div class="dice-tray">${formatDicePips(woundResults, effectiveWoundTarget, { fail1To3: cfg.failOn1To3 })}</div>
                    <div class="step-summary">
                      擲骰造傷 <b>${rolledWounds}</b>${autoWounds ? ` + 暴擊自動造傷 <b>${autoWounds}</b>` : ""}
                    </div>
@@ -426,7 +590,15 @@ export class AttackFlow {
               ? `<div class="aos-defender-box">
                    <label class="aod-check">
                      <input type="checkbox" class="aos-aod-toggle" />
-                     防守方使用「全力防禦 All-out Defence (+1 Save)」
+                     豁免 +1（如：全力防禦 +1 Save）
+                   </label>
+                   <label class="aod-check">
+                     <input type="checkbox" class="aos-ignore-rend-toggle" />
+                     無視穿甲 Ignore Rend（如：鋼鐵防禦 Steel Defence）
+                   </label>
+                   <label class="aod-check">
+                     <input type="checkbox" class="aos-save-penalty-toggle" />
+                     目標受豁免 -1 減益（如：慈父腐疫 -1 Save）
                    </label>
                    <div class="aos-chat-actions">
                      <button type="button" class="aos-chat-btn primary" data-aos-action="resolveSave">
@@ -468,7 +640,6 @@ export class AttackFlow {
     const flags = message.flags?.[SYSTEM_ID];
     if (!flags) return;
 
-    // Locate defender: saved targetUuid OR currently controlled canvas token
     let defenderActor = await resolveActorFromUuid(flags.targetUuid);
     if (!defenderActor) {
       const controlled = canvas?.tokens?.controlled?.[0];
@@ -479,10 +650,17 @@ export class AttackFlow {
       return;
     }
 
+    const ok = await checkAndMarkCardResolved(message, htmlElement, "擲豁免骰");
+    if (!ok) return;
+
     const allOutDefence = Boolean(htmlElement.querySelector(".aos-aod-toggle")?.checked);
-    const saveBonus = allOutDefence ? 1 : 0; // AoS 4e positive save modifier cap is +1
+    const ignoreRend = Boolean(htmlElement.querySelector(".aos-ignore-rend-toggle")?.checked);
+    const savePenalty = Boolean(htmlElement.querySelector(".aos-save-penalty-toggle")?.checked);
+
+    const saveBonus = allOutDefence ? 1 : 0; // Positive save modifier cap +1
     const baseSave = defenderActor.system.save ?? 7;
-    const rend = Number(flags.rend) || 0;
+    const rend = ignoreRend ? 0 : Number(flags.rend) || 0;
+    const penalty = savePenalty ? 1 : 0;
     const woundsToSave = Number(flags.woundsToSave) || 0;
     const rolls = [];
 
@@ -491,7 +669,7 @@ export class AttackFlow {
     let saveRollHTML = "";
 
     if (woundsToSave > 0) {
-      const neededSave = baseSave + rend - saveBonus;
+      const neededSave = baseSave + rend + penalty - saveBonus;
       if (baseSave >= 7 || neededSave > 6) {
         saveRollHTML = `<p class="aos-damage-alert">修正後豁免門檻為 <strong>${baseSave >= 7 ? "無豁免 (-)" : `${neededSave}+ (>6+)`}</strong>，全部 <strong>${woundsToSave}</strong> 發無法豁免！</p>`;
       } else {
@@ -503,10 +681,18 @@ export class AttackFlow {
           if (r !== 1 && r >= targetVal) savedCount++;
         }
         failedSaves = woundsToSave - savedCount;
+        const modDesc = [
+          `基礎 ${baseSave}+`,
+          ignoreRend ? "無視穿甲" : `穿甲 -${rend}`,
+          saveBonus ? "豁免 +1" : "",
+          penalty ? "減益 -1" : ""
+        ]
+          .filter(Boolean)
+          .join(" / ");
         saveRollHTML = `
           <div class="aos-roll-step">
             <div class="step-head">
-              <span><strong>豁免擲骰 Save Roll</strong>（基礎 ${baseSave}+ / 穿甲 -${rend}${saveBonus ? " / 全力防禦 +1" : ""} ➔ 需 <b>${targetVal}+</b>）</span>
+              <span><strong>豁免擲骰 Save Roll</strong>（${modDesc} ➔ 需 <b>${targetVal}+</b>）</span>
               <span>成功擋下 <b>${savedCount}</b> ／ 未擋下 <b>${failedSaves}</b></span>
             </div>
             <div class="dice-tray">${formatDicePips(results, targetVal)}</div>
@@ -515,7 +701,6 @@ export class AttackFlow {
       }
     }
 
-    // Calculate normal damage from failed saves + pending Crit Mortal damage
     let normalDamage = 0;
     let normalDamageDetail = "0";
     if (failedSaves > 0) {
@@ -561,19 +746,22 @@ export class AttackFlow {
 
             ${
               totalDamagePool > 0
-                ? `<div class="aos-chat-actions">
+                ? `<div class="aos-chat-actions" style="flex-wrap:wrap;">
                      ${
                        ward >= 2
                          ? `<button type="button" class="aos-chat-btn primary" data-aos-action="rollMortalWard">
-                              <i class="fa-solid fa-shield-heart"></i> 擲守護豁免 Ward (${ward}+) 並套用
+                              <i class="fa-solid fa-shield-heart"></i> 擲守護 Ward (${ward}+) 並套用
                             </button>`
                          : ""
                      }
-                     <button type="button" class="aos-chat-btn" data-aos-action="rollTempWard5" title="如使用『英勇守護 Heroic Ward』戰術卡指揮技能">
+                     <button type="button" class="aos-chat-btn" data-aos-action="rollTempWard5" title="如：死戰到底 Fight to the Last (5+)">
                        <i class="fa-solid fa-sparkles"></i> 臨時守護 (5+)
                      </button>
+                     <button type="button" class="aos-chat-btn" data-aos-action="rollTempWard6" title="如：荊棘護盾 Shield of Thorns (6+)">
+                       臨時守護 (6+)
+                     </button>
                      <button type="button" class="aos-chat-btn danger" data-aos-action="applyPoolDamage">
-                       <i class="fa-solid fa-heart-crack"></i> 套用 ${totalDamagePool} 點傷害扣血
+                       <i class="fa-solid fa-heart-crack"></i> 直接套用 ${totalDamagePool} 點扣血
                      </button>
                    </div>`
                 : `<p class="aos-rule-hint" style="text-align:center;">成功擋下所有攻擊，無傷害！</p>`
@@ -587,7 +775,7 @@ export class AttackFlow {
   /**
    * Roll Ward saves (1D6 per point in Damage Pool) and apply remaining damage!
    */
-  static async handleWardAndApply(message, overrideWard = null) {
+  static async handleWardAndApply(message, htmlElement, overrideWard = null) {
     const flags = message.flags?.[SYSTEM_ID];
     if (!flags) return;
     const defenderActor = await resolveActorFromUuid(flags.targetActorUuid);
@@ -599,6 +787,9 @@ export class AttackFlow {
     const pool = Math.max(0, Number(flags.pendingDamage) || 0);
     const wardTarget = overrideWard ?? Number(flags.ward) ?? 0;
     if (pool <= 0 || wardTarget < 2) return;
+
+    const ok = await checkAndMarkCardResolved(message, htmlElement, "守護擲骰與扣血");
+    if (!ok) return;
 
     const wardRoll = await new foundry.dice.Roll(`${pool}d6`).evaluate();
     const results = wardRoll.dice[0]?.results?.map((r) => r.result) ?? [];
@@ -632,7 +823,7 @@ export class AttackFlow {
   /**
    * Directly apply pending Damage Pool without Ward roll.
    */
-  static async handleApplyPoolDamage(message) {
+  static async handleApplyPoolDamage(message, htmlElement) {
     const flags = message.flags?.[SYSTEM_ID];
     if (!flags) return;
     const defenderActor = await resolveActorFromUuid(flags.targetActorUuid);
@@ -640,6 +831,10 @@ export class AttackFlow {
       ui.notifications.warn("找不到目標單位！");
       return;
     }
+
+    const ok = await checkAndMarkCardResolved(message, htmlElement, "套用傷害扣血");
+    if (!ok) return;
+
     const pool = Math.max(0, Number(flags.pendingDamage) || 0);
     const casualty = await defenderActor.applyDamage(pool);
 
@@ -684,6 +879,13 @@ export class AttackFlow {
     const root = html instanceof HTMLElement ? html : html[0];
     if (!root) return;
 
+    if (message.flags?.[SYSTEM_ID]?.resolved) {
+      root.querySelectorAll("[data-aos-action]").forEach((b) => {
+        b.classList.add("is-resolved");
+        b.style.opacity = "0.6";
+      });
+    }
+
     root.querySelectorAll("[data-aos-action]").forEach((btn) => {
       btn.addEventListener("click", async (ev) => {
         ev.preventDefault();
@@ -691,11 +893,13 @@ export class AttackFlow {
         if (action === "resolveSave") {
           await AttackFlow.handleResolveSave(message, root);
         } else if (action === "rollMortalWard") {
-          await AttackFlow.handleWardAndApply(message);
+          await AttackFlow.handleWardAndApply(message, root);
         } else if (action === "rollTempWard5") {
-          await AttackFlow.handleWardAndApply(message, 5);
+          await AttackFlow.handleWardAndApply(message, root, 5);
+        } else if (action === "rollTempWard6") {
+          await AttackFlow.handleWardAndApply(message, root, 6);
         } else if (action === "applyPoolDamage") {
-          await AttackFlow.handleApplyPoolDamage(message);
+          await AttackFlow.handleApplyPoolDamage(message, root);
         }
       });
     });

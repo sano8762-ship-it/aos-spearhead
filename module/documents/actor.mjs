@@ -206,7 +206,7 @@ export class AosActor extends foundry.documents.Actor {
       flags: {
         [SYSTEM_ID]: {
           cardType: "mortalPool",
-          targetActorUuid: this.uuid,
+          targetActorUuid: this.token?.uuid ?? this.uuid,
           pendingDamage: mortal,
           ward,
           resolved: mortal === 0
@@ -295,8 +295,8 @@ export class AosActor extends foundry.documents.Actor {
             <h4>近戰搏鬥 Fight — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p>1. 選擇 1 支與本單位處於近戰的敵方目標進行最多 <strong>3" 推進移動 (Pile-in)</strong>（每個模型結束推進時，距離該目標不得比推進前更遠）。</p>
-            <p>2. 請在角色卡點擊<strong>近戰武器 (Melee Weapon)</strong> 執行攻擊擲骰！${
+            <p>1. 選擇 1 支與本單位處於近戰的敵方目標進行最多 <strong>3" 推進移動 (Pile-in)</strong>（每個模型結束推進時，距離該目標不得比推進前更遠，且須維持原有接戰關係）。</p>
+            <p>2. 請在角色卡點擊<strong>近戰武器 (Melee Weapon)</strong> 或「全部近戰連擊」執行攻擊擲骰！${
               this.system.turnState.charged ? `<br><span class="aos-badge orange">本回合已衝鋒 Charged</span>` : ""
             }</p>
           </div>
@@ -334,6 +334,7 @@ export class AosActor extends foundry.documents.Actor {
         shot: false,
         charged: false,
         fought: false,
+        strikeOrder: "normal",
         controlBonus: 0
       }
     });
@@ -412,6 +413,30 @@ export class AosActor extends foundry.documents.Actor {
   }
 
   /**
+   * Return N slain models to the unit (e.g. Fall Back and Rally, Re-form the Line!, Banner/Chalice abilities).
+   */
+  async reviveModels(count = 1) {
+    if (this.type !== "unit") return null;
+    const addCount = Math.max(1, Math.floor(Number(count) || 1));
+    const curModels = this.system.models.value;
+    const maxModels = this.system.models.max;
+    if (curModels >= maxModels) {
+      ui.notifications.info(`【${this.name}】目前已是滿編模型數 (${curModels}/${maxModels})！`);
+      return null;
+    }
+    const wpm = Math.max(1, this.system.woundsPerModel);
+    const newModels = Math.min(maxModels, curModels + addCount);
+    const actualRevived = newModels - curModels;
+    const newHealth = Math.min(this.system.health.max, this.system.health.value + actualRevived * wpm);
+    await this.update({
+      "system.models.value": newModels,
+      "system.health.value": newHealth
+    });
+    ui.notifications.info(`【${this.name}】復活了 ${actualRevived} 名模型（目前 ${newModels}/${maxModels} 模型，總生命 ${newHealth}/${this.system.health.max}）！`);
+    return { newModels, newHealth, actualRevived };
+  }
+
+  /**
    * Reset per-turn action flags and once-per-turn abilities.
    */
   async resetTurnState({ resetRoundAbilities = false } = {}) {
@@ -424,6 +449,7 @@ export class AosActor extends foundry.documents.Actor {
         shot: false,
         charged: false,
         fought: false,
+        strikeOrder: "normal",
         controlBonus: 0
       }
     });

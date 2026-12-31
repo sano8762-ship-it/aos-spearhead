@@ -43,6 +43,7 @@
     },
     "Controls": {
       "BattleTracker": "Spearhead Battle Tracker (開啟戰局追蹤面板)",
+      "RulesJournal": "Core Rules & Operations Journal (開啟規則與操作日誌)",
       "ToggleCombatAuras": "Toggle 3\" Combat Range Auras (切換近戰光環)",
       "MeasureBaseToBase": "Measure Base-to-Base Distance (底盤邊緣測距)",
       "GenerateBattlefield": "Generate 30\"×22.4\" Battlefield (一鍵生成戰場)",

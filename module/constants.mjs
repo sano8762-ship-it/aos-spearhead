@@ -1,7 +1,7 @@
 /**
  * Core mechanics constants, miniature base size presets, turn phases,
  * and generic placeholder deck slots (clean mechanics-only edition).
- * External companion modules or local JSON packs can register custom forces & card decks.
+ * External companion modules or local JSON packs can register custom forces, battlepacks & card decks.
  */
 
 export const SYSTEM_ID = "aos-spearhead";
@@ -41,15 +41,64 @@ export const BASE_PRESETS = {
   "custom": { label: "自訂尺寸 (Custom mm)", widthMm: 32, heightMm: 32, shape: "circle" }
 };
 
-/** 7 Turn Phases with color-coded badges */
+/** 7 Turn Phases with color-coded badges and quick phase reminders */
 export const TURN_PHASES = [
-  { id: "startOfTurn", label: "回合開始 Start of Turn", short: "回合開始", color: "#2b2b2b", icon: "fa-solid fa-hourglass-start" },
-  { id: "hero", label: "英雄階段 Hero Phase", short: "英雄 Hero", color: "#b8860b", icon: "fa-solid fa-crown" },
-  { id: "movement", label: "移動階段 Movement Phase", short: "移動 Move", color: "#5a626a", icon: "fa-solid fa-person-running" },
-  { id: "shooting", label: "射擊階段 Shooting Phase", short: "射擊 Shoot", color: "#1d4e89", icon: "fa-solid fa-bullseye" },
-  { id: "charge", label: "衝鋒階段 Charge Phase", short: "衝鋒 Charge", color: "#c85a17", icon: "fa-solid fa-bolt" },
-  { id: "combat", label: "近戰階段 Combat Phase", short: "近戰 Combat", color: "#8b1e1e", icon: "fa-solid fa-swords" },
-  { id: "endOfTurn", label: "回合結束 End of Turn", short: "回合結束", color: "#5b2c6f", icon: "fa-solid fa-flag-checkered" }
+  {
+    id: "startOfTurn",
+    label: "回合開始 Start of Turn",
+    short: "回合開始",
+    color: "#2b2b2b",
+    icon: "fa-solid fa-hourglass-start",
+    reminder: "結算標示為「回合開始（黑色）」的技能，系統已自動快照本回合初始目標點控制狀態。"
+  },
+  {
+    id: "hero",
+    label: "英雄階段 Hero Phase",
+    short: "英雄 Hero",
+    color: "#b8860b",
+    icon: "fa-solid fa-crown",
+    reminder: "發動「英雄階段（金黃）」技能、法術或祈禱（先鋒模式無解咒且無反噬），或打出英雄階段卡牌指揮。"
+  },
+  {
+    id: "movement",
+    label: "移動階段 Movement Phase",
+    short: "移動 Move",
+    color: "#5a626a",
+    icon: "fa-solid fa-person-running",
+    reminder: "非近戰單位可一般移動或奔跑(+D6\"，禁射擊/衝鋒)；近戰中單位可撤退(受 D3 致命傷，禁射擊/衝鋒)；已全滅增援單位可於友方領土且邊緣 6\" 內呼叫增援。"
+  },
+  {
+    id: "shooting",
+    label: "射擊階段 Shooting Phase",
+    short: "射擊 Shoot",
+    color: "#1d4e89",
+    icon: "fa-solid fa-bullseye",
+    reminder: "未奔跑/撤退且不在近戰中的單位可對射程內可見敵軍射擊（具 Shoot in Combat 者可射擊與其近戰之敵軍）。"
+  },
+  {
+    id: "charge",
+    label: "衝鋒階段 Charge Phase",
+    short: "衝鋒 Charge",
+    color: "#c85a17",
+    icon: "fa-solid fa-bolt",
+    reminder: "未奔跑/撤退且不在近戰中的單位擲 2D6\"，必須結束於可見敵軍 0.5\" 內才算衝鋒成功。"
+  },
+  {
+    id: "combat",
+    label: "近戰階段 Combat Phase",
+    short: "近戰 Combat",
+    color: "#8b1e1e",
+    icon: "fa-solid fa-swords",
+    reminder: "依「先攻 Strike-First ➔ 一般 ➔ 後攻 Strike-Last」順序，由當前行動方開始雙方交替挑選 1 支單位推進 3\" (Pile-in) 並揮砍所有近戰武器。"
+  },
+  {
+    id: "endOfTurn",
+    label: "回合結束 End of Turn",
+    short: "回合結束",
+    color: "#5b2c6f",
+    icon: "fa-solid fa-flag-checkered",
+    reminder: "結算「回合結束（暗紫）」技能 ➔ 判定目標點控制權 ➔ 點擊「自動結算目標計分」(+1/+1/+1 VP) 並結算達成的手牌戰術 (+1 VP)。"
+  }
 ];
 
 export const ABILITY_TIMINGS = {
@@ -80,6 +129,7 @@ export const ABILITY_COLORS = {
 export const ABILITY_CATEGORIES = {
   passive: "單位被動 (Unit Passive)",
   activated: "單位主動技能 (Activated Ability)",
+  battleTrait: "陣營戰鬥特質 (Battle Trait)",
   regiment: "編隊技能 (Regiment Ability)",
   enhancement: "將領強化 (Enhancement)",
   core: "核心技能 (Core Ability)"
@@ -91,6 +141,12 @@ export const ONCE_PER_OPTIONS = {
   turn: "每回合限一次 (Once Per Turn)",
   round: "每戰鬥輪次限一次 (Once Per Battle Round)",
   battle: "每場戰鬥限一次 (Once Per Battle)"
+};
+
+export const STRIKE_ORDER_CHOICES = {
+  normal: "一般順序 (Normal)",
+  first: "⚡ 先攻 (Strike-First)",
+  last: "🐢 後攻 (Strike-Last)"
 };
 
 /**
@@ -125,3 +181,25 @@ export const DEFAULT_TACTIC_DECK = Array.from({ length: 12 }, (_, i) => ({
   commandTiming: "依實體卡牌指定階段",
   commandText: "棄置此手牌以發動下半部一次性指揮效果。"
 }));
+
+/**
+ * Default Battlepack definition (overridden/extended by companion packs with multiple seasonal battlepacks).
+ */
+export const DEFAULT_BATTLEPACKS = {
+  standard: {
+    id: "standard",
+    label: "標準先鋒對戰包 (Standard Pack)",
+    realms: [
+      { id: "aqshy", label: "🔥 熔岩戰場 A (Volcanic)", theme: "orange", mapTheme: "aqshy" },
+      { id: "ghyran", label: "🌿 翡翠戰場 B (Verdant)", theme: "green", mapTheme: "ghyran" }
+    ],
+    objectiveNames: {
+      1: "目標點 #1 (西北祭壇 A)",
+      2: "目標點 #2 (東北祭壇 B)",
+      3: "目標點 #3 (中央中樞祭壇 C)",
+      4: "目標點 #4 (西南祭壇 D)",
+      5: "目標點 #5 (東南祭壇 E)"
+    },
+    tacticDeck: DEFAULT_TACTIC_DECK
+  }
+};

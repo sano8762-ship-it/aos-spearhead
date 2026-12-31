@@ -1264,3 +1264,33 @@
   width: auto;
   padding: 4px 8px;
 }
+
+.hp-btn.revive {
+  background: #0f766e;
+}
+
+.aos-combat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: #f5efe0;
+  border: 1px solid #b8a88a;
+  font-size: 11.5px;
+}
+.aos-combat-chip.atk {
+  border-left: 4px solid #1d4ed8;
+}
+.aos-combat-chip.def {
+  border-left: 4px solid #b91c1c;
+}
+.aos-combat-chip a {
+  cursor: pointer;
+  color: #1c1917;
+  text-decoration: none;
+}
+.aos-combat-chip a:hover {
+  text-decoration: underline;
+}
+

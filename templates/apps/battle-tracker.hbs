@@ -8,13 +8,16 @@
     </div>
 
     <div class="tracker-top-btns">
-      <button type="button" class="aos-sm-btn gold" data-action="rollPriority" title="雙方擲 1D6 爭奪本輪先攻權">
+      <button type="button" class="aos-sm-btn gold" data-action="rollPriority" title="第2~4輪先攻擲骰（自動偵測雙回合奪取先手禁抽牌規則）">
         <i class="fa-solid fa-dice"></i> 先攻擲骰
       </button>
       <button type="button" class="aos-sm-btn" data-action="startNewRound" title="推進至下一戰鬥輪次並自動判定劣勢方">
         <i class="fa-solid fa-forward-step"></i> 下一輪
       </button>
-      <button type="button" class="aos-sm-btn" data-action="editSideNames" title="設定雙方名稱">
+      <button type="button" class="aos-sm-btn" data-action="openRulesJournal" title="開啟 FVTT 先鋒戰棋核心規則與操作手冊日誌">
+        <i class="fa-solid fa-book-open"></i> 規則日誌
+      </button>
+      <button type="button" class="aos-sm-btn" data-action="editSideNames" title="設定雙方名稱與連線對戰暗牌保護">
         <i class="fa-solid fa-gear"></i>
       </button>
       <button type="button" class="aos-sm-btn danger" data-action="resetBattle" title="重開新戰局">
@@ -44,9 +47,14 @@
         <div class="underdog-chip" title="每輪開始時 VP 較低者成為劣勢方">
           劣勢方 Underdog<br /><strong>{{underdogLabel}}</strong>
         </div>
-        <button type="button" class="aos-score-obj-btn" data-action="scoreObjectives" title="自動掃描場上 5 個目標點 3&quot; 內控制分並結算當前行動方主要計分 (最多 +3 VP)">
-          <i class="fa-solid fa-flag"></i> 自動結算目標計分
-        </button>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;">
+          <button type="button" class="aos-sm-btn" data-action="syncObjectivesOnly" title="第1輪開局或回合初掃描目標點控制權並設為快照（不加 VP）">
+            <i class="fa-solid fa-location-crosshairs"></i> 更新佔點
+          </button>
+          <button type="button" class="aos-score-obj-btn" data-action="scoreObjectives" title="回合結束自動掃描場上 5 個目標點並結算主要計分 (最多 +3 VP) 與搶點數">
+            <i class="fa-solid fa-flag"></i> 結算計分
+          </button>
+        </div>
       </div>
 
       <div class="score-card defender {{#unless isAttackerActive}}active-turn{{/unless}}">
@@ -96,7 +104,74 @@
           結束本方回合 <i class="fa-solid fa-check"></i>
         </button>
       </div>
+      <div style="font-size:11.5px;color:#4a4033;padding:4px 8px 0;">
+        <i class="fa-solid fa-circle-info"></i> {{currentPhase.reminder}}
+      </div>
     </section>
+
+    <!-- Combat Phase Alternating Unit Queue (Auto-shown in Combat Phase) -->
+    {{#if combatGroups}}
+      <section class="aos-section-card" style="margin:6px 10px;">
+        <div class="aos-section-header red">
+          <h3><i class="fa-solid fa-swords"></i> 近戰交替啟動佇列 (點選定位 Token ／ 切換先攻後攻)</h3>
+        </div>
+        <div style="padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:6px;">
+          {{#if combatGroups.first.length}}
+            <div>
+              <strong style="color:#9a6b06;">⚡ 先攻 Strike-First（當前行動方先挑、雙方交替）：</strong>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">
+                {{#each combatGroups.first as |u|}}
+                  <span class="aos-combat-chip {{#if u.isAttacker}}atk{{else}}def{{/if}}">
+                    <a data-action="focusCombatToken" data-token-id="{{u.tokenId}}"><b>{{#if u.isAttacker}}🔵{{else}}🔴{{/if}} {{u.name}}</b>{{#if u.charged}} (衝){{/if}}</a>
+                    <a data-action="cycleTokenStrikeOrder" data-token-id="{{u.tokenId}}" title="切換先攻/一般/後攻">[{{u.strikeBadge}}]</a>
+                    <a data-action="toggleTokenFought" data-token-id="{{u.tokenId}}" title="標記已揮砍">✔</a>
+                  </span>
+                {{/each}}
+              </div>
+            </div>
+          {{/if}}
+
+          <div>
+            <strong>⚔️ 一般順序 Normal（待揮砍）：</strong>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">
+              {{#each combatGroups.normal as |u|}}
+                <span class="aos-combat-chip {{#if u.isAttacker}}atk{{else}}def{{/if}}">
+                  <a data-action="focusCombatToken" data-token-id="{{u.tokenId}}"><b>{{#if u.isAttacker}}🔵{{else}}🔴{{/if}} {{u.name}}</b>{{#if u.charged}} (衝){{/if}}</a>
+                  <a data-action="cycleTokenStrikeOrder" data-token-id="{{u.tokenId}}" title="切換先攻/一般/後攻">[{{u.strikeBadge}}]</a>
+                  <a data-action="toggleTokenFought" data-token-id="{{u.tokenId}}" title="標記已揮砍">✔</a>
+                </span>
+              {{else}}
+                <span class="aos-empty-hint">無待行動一般單位</span>
+              {{/each}}
+            </div>
+          </div>
+
+          {{#if combatGroups.last.length}}
+            <div>
+              <strong style="color:#5b2c6f;">🐢 後攻 Strike-Last：</strong>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;">
+                {{#each combatGroups.last as |u|}}
+                  <span class="aos-combat-chip {{#if u.isAttacker}}atk{{else}}def{{/if}}">
+                    <a data-action="focusCombatToken" data-token-id="{{u.tokenId}}"><b>{{#if u.isAttacker}}🔵{{else}}🔴{{/if}} {{u.name}}</b></a>
+                    <a data-action="cycleTokenStrikeOrder" data-token-id="{{u.tokenId}}">[{{u.strikeBadge}}]</a>
+                    <a data-action="toggleTokenFought" data-token-id="{{u.tokenId}}">✔</a>
+                  </span>
+                {{/each}}
+              </div>
+            </div>
+          {{/if}}
+
+          {{#if combatGroups.done.length}}
+            <div style="opacity:0.65;">
+              <span>已近戰完畢：</span>
+              {{#each combatGroups.done as |u|}}
+                <a data-action="toggleTokenFought" data-token-id="{{u.tokenId}}" style="margin-right:6px;text-decoration:line-through;">{{u.name}}</a>
+              {{/each}}
+            </div>
+          {{/if}}
+        </div>
+      </section>
+    {{/if}}
 
     <!-- Selected Canvas Unit Quick Bar -->
     <section class="aos-selected-bar">
@@ -111,24 +186,33 @@
           <button type="button" data-action="selectedTokenAction" data-act="retreat">撤退</button>
           <button type="button" class="orange" data-action="selectedTokenAction" data-act="charge">衝鋒 2D6"</button>
           <button type="button" class="red" data-action="selectedTokenAction" data-act="fight">近戰 3"</button>
+          <button type="button" data-action="selectedTokenAction" data-act="mortal" title="承受技能/法術致命傷">致命傷</button>
           <button type="button" class="dark" data-action="selectedTokenAction" data-act="sheet">卷軸</button>
         </div>
       {{else}}
-        <span class="aos-empty-hint" style="padding:2px 0;">提示：在戰場點選任一單位 Token，可在此快速觸發移動、奔跑、衝鋒與開啟卷軸。</span>
+        <span class="aos-empty-hint" style="padding:2px 0;">提示：在戰場點選任一單位 Token，可在此快速觸發移動、奔跑、衝鋒、致命傷與開啟卷軸。</span>
       {{/if}}
     </section>
 
-    <!-- Realm Twist Card Box -->
+    <!-- Battlepack & Realm Twist Card Box -->
     <section class="aos-section-card twist-section">
-      <div class="aos-section-header {{#if (eq state.realm 'ghyran')}}green{{else}}orange{{/if}}">
-        <h3><i class="fa-solid fa-hurricane"></i> 界域轉折卡 Twist Card</h3>
+      <div class="aos-section-header {{activeRealmTheme}}">
+        <h3 style="display:flex;align-items:center;gap:6px;">
+          <i class="fa-solid fa-hurricane"></i> 界域轉折卡 Twist
+          {{#if hasMultipleBattlepacks}}
+            <select name="battlepackSelect" style="height:24px;font-size:12px;font-weight:700;padding:0 6px;">
+              {{#each battlepackList as |bp|}}
+                <option value="{{bp.id}}" {{#if bp.selected}}selected{{/if}}>{{bp.label}}</option>
+              {{/each}}
+            </select>
+          {{/if}}
+        </h3>
         <div class="header-btn-group">
-          <button type="button" class="aos-add-btn {{#if (eq state.realm 'aqshy')}}active{{/if}}" data-action="setRealm" data-realm="aqshy">
-            🔥 熔岩戰場 A
-          </button>
-          <button type="button" class="aos-add-btn {{#if (eq state.realm 'ghyran')}}active{{/if}}" data-action="setRealm" data-realm="ghyran">
-            🌿 翡翠戰場 B
-          </button>
+          {{#each realmButtons as |rb|}}
+            <button type="button" class="aos-add-btn {{#if rb.isActive}}active{{/if}}" data-action="setRealm" data-realm="{{rb.id}}">
+              {{rb.label}}
+            </button>
+          {{/each}}
           <button type="button" class="aos-add-btn gold" data-action="drawTwist">
             <i class="fa-solid fa-wand-sparkles"></i> 抽取本輪轉折卡
           </button>
@@ -149,7 +233,10 @@
     <!-- Dual-Use Battle Tactic & Command Hand Manager -->
     <section class="aos-section-card tactic-section">
       <div class="aos-section-header purple">
-        <h3><i class="fa-solid fa-layer-group"></i> 先鋒軍戰術與指揮手牌 (上限 3 張)</h3>
+        <h3>
+          <i class="fa-solid fa-layer-group"></i> 先鋒軍戰術與指揮手牌 (上限 3 張)
+          {{#if state.hideOpponentHand}}<span class="w-tag" style="margin-left:4px;">🔒 暗牌模式</span>{{/if}}
+        </h3>
         <div class="header-btn-group">
           <button type="button" class="aos-add-btn {{#if viewingAttackerHand}}gold{{/if}}" data-action="viewHand" data-side="attacker">
             🔵 {{state.sides.attacker.label}} ({{state.sides.attacker.hand.length}}/3)
@@ -161,42 +248,62 @@
       </div>
 
       <div style="padding:10px;">
+        {{#if isNoDrawLocked}}
+          <div class="aos-damage-alert" style="margin-bottom:8px;font-size:12px;">
+            ⚠️ <strong>奪取先手（雙回合 Double Turn）限制生效中：</strong>本方於本輪搶下連續回合且未落後達 5 VP，依規則<strong>本輪不得抽取戰術卡</strong>！
+          </div>
+        {{/if}}
+
         <div class="hand-toolbar">
           <span>牌庫剩餘：<b>{{deckRemaining}}</b> 張 ｜ 已計分：<b>{{scoredCount}}</b> ｜ 棄牌堆：<b>{{discardCount}}</b></span>
-          <button type="button" class="aos-primary-btn sm" data-action="drawTacticsTo3">
-            <i class="fa-solid fa-hand-holding-medical"></i> 抽牌補滿至 3 張 (Draw to 3)
-          </button>
+          {{#unless isHandHiddenForViewer}}
+            <button type="button" class="aos-primary-btn sm" data-action="drawTacticsTo3">
+              <i class="fa-solid fa-hand-holding-medical"></i> 抽牌補滿至 3 張 (Draw to 3)
+            </button>
+          {{/unless}}
         </div>
 
-        <div class="tactic-hand-grid">
-          {{#each handCards as |c|}}
-            <article class="tactic-dual-card">
-              <div class="tactic-half top">
-                <div class="half-tag">戰術計分 BATTLE TACTIC (#{{c.number}})</div>
-                <h4>{{c.tacticTitle}}</h4>
-                <p>{{c.tacticText}}</p>
-                <button type="button" class="card-act-btn purple" data-action="scoreTacticCard" data-card-id="{{c.id}}">
-                  <i class="fa-solid fa-trophy"></i> 達成戰術 (+1 VP)
-                </button>
-              </div>
-              <div class="tactic-half bottom">
-                <div class="half-tag cmd">或棄牌發動指揮 COMMAND · {{c.commandTiming}}</div>
-                <h4>{{c.commandTitle}}</h4>
-                <p>{{c.commandText}}</p>
-                <div class="cmd-btn-row">
-                  <button type="button" class="card-act-btn orange" data-action="useCommandCard" data-card-id="{{c.id}}">
-                    <i class="fa-solid fa-bolt"></i> 發動指揮技能
-                  </button>
-                  <button type="button" class="card-act-btn subtle" data-action="discardTacticCard" data-card-id="{{c.id}}" title="於輪次開始時免費棄置以重抽">
-                    <i class="fa-solid fa-trash-can"></i> 棄牌
+        {{#if isHandHiddenForViewer}}
+          <div class="aos-section-card" style="padding:16px;text-align:center;background:#ebe3d1;">
+            <p style="margin:0;font-weight:700;">🂠 連線對戰暗牌保護已啟用 — 對手目前持有 {{handCards.length}} 張未公開手牌</p>
+            {{#if scoredCards.length}}
+              <p style="font-size:12px;margin:6px 0 0;">公開已計分戰術：{{#each scoredCards as |sc|}}#{{sc.number}} {{sc.tacticTitle}}{{#unless @last}}、{{/unless}}{{/each}}</p>
+            {{/if}}
+            {{#if discardCards.length}}
+              <p style="font-size:12px;margin:4px 0 0;">公開棄牌堆：{{#each discardCards as |dc|}}#{{dc.number}} {{dc.tacticTitle}}/{{dc.commandTitle}}{{#unless @last}}、{{/unless}}{{/each}}</p>
+            {{/if}}
+          </div>
+        {{else}}
+          <div class="tactic-hand-grid">
+            {{#each handCards as |c|}}
+              <article class="tactic-dual-card">
+                <div class="tactic-half top">
+                  <div class="half-tag">戰術計分 BATTLE TACTIC (#{{c.number}})</div>
+                  <h4>{{c.tacticTitle}}</h4>
+                  <p>{{c.tacticText}}</p>
+                  <button type="button" class="card-act-btn purple" data-action="scoreTacticCard" data-card-id="{{c.id}}">
+                    <i class="fa-solid fa-trophy"></i> 達成戰術 (+1 VP)
                   </button>
                 </div>
-              </div>
-            </article>
-          {{else}}
-            <p class="aos-empty-hint" style="grid-column: 1 / -1;">目前手牌為空，請點擊「抽牌補滿至 3 張」。</p>
-          {{/each}}
-        </div>
+                <div class="tactic-half bottom">
+                  <div class="half-tag cmd">或棄牌發動指揮 COMMAND · {{c.commandTiming}}</div>
+                  <h4>{{c.commandTitle}}</h4>
+                  <p>{{c.commandText}}</p>
+                  <div class="cmd-btn-row">
+                    <button type="button" class="card-act-btn orange" data-action="useCommandCard" data-card-id="{{c.id}}">
+                      <i class="fa-solid fa-bolt"></i> 發動指揮技能
+                    </button>
+                    <button type="button" class="card-act-btn subtle" data-action="discardTacticCard" data-card-id="{{c.id}}" title="於輪次開始時公開棄置以重抽">
+                      <i class="fa-solid fa-trash-can"></i> 棄牌
+                    </button>
+                  </div>
+                </div>
+              </article>
+            {{else}}
+              <p class="aos-empty-hint" style="grid-column: 1 / -1;">目前手牌為空，請點擊「抽牌補滿至 3 張」。</p>
+            {{/each}}
+          </div>
+        {{/if}}
       </div>
     </section>
   </div>

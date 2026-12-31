@@ -3,9 +3,13 @@ import {
   ABILITY_COLORS,
   ABILITY_TIMINGS,
   BASE_PRESETS,
+  STRIKE_ORDER_CHOICES,
   SYSTEM_ID
 } from "../constants.mjs";
 import { measureObjectiveControl } from "../canvas/measurement.mjs";
+import { AttackFlow } from "../dice/attack-flow.mjs";
+import { DataPackManager } from "../apps/datapack-manager.mjs";
+import { RulesJournalManager } from "../apps/rules-journal.mjs";
 
 const { ActorSheetV2 } = foundry.applications.sheets;
 const { HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
@@ -19,8 +23,8 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static DEFAULT_OPTIONS = {
     classes: ["aos-spearhead", "sheet", "actor"],
     position: {
-      width: 780,
-      height: 760
+      width: 800,
+      height: 780
     },
     window: {
       resizable: true
@@ -36,10 +40,15 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       editItem: AosActorSheet.#onEditItem,
       deleteItem: AosActorSheet.#onDeleteItem,
       rollWeapon: AosActorSheet.#onRollWeapon,
+      rollAllWeapons: AosActorSheet.#onRollAllWeapons,
       useAbility: AosActorSheet.#onUseAbility,
       toggleAbilityUsed: AosActorSheet.#onToggleAbilityUsed,
       coreAction: AosActorSheet.#onCoreAction,
       adjustHealth: AosActorSheet.#onAdjustHealth,
+      reviveModel: AosActorSheet.#onReviveModel,
+      promptMortal: AosActorSheet.#onPromptMortal,
+      pickSpearheadLoadout: AosActorSheet.#onPickSpearheadLoadout,
+      openForceJournal: AosActorSheet.#onOpenForceJournal,
       recalcMaxHealth: AosActorSheet.#onRecalcMaxHealth,
       syncBaseSize: AosActorSheet.#onSyncBaseSize,
       resetTurnState: AosActorSheet.#onResetTurnState,
@@ -71,8 +80,18 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       (a) => a.system.category === "passive" || a.system.category === "activated" || a.system.category === "core"
     );
     const spearheadLoadout = abilities.filter(
-      (a) => a.system.category === "regiment" || a.system.category === "enhancement"
+      (a) =>
+        a.system.category === "battleTrait" ||
+        a.system.category === "regiment" ||
+        a.system.category === "enhancement"
     );
+
+    const forceDef =
+      actor.type === "unit"
+        ? DataPackManager.getForceDefinition(
+            system.forceKey || system.spearheadName || system.faction
+          )
+        : null;
 
     const enrichedNotes = await foundry.applications.ux.TextEditor.implementation.enrichHTML(
       system.notes || "",
@@ -96,10 +115,15 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       abilities,
       warscrollAbilities,
       spearheadLoadout,
+      hasForceLoadoutOptions: Boolean(
+        forceDef && (forceDef.regimentOptions?.length || forceDef.enhancementOptions?.length)
+      ),
+      hasForceDef: Boolean(forceDef),
       basePresets: BASE_PRESETS,
       abilityTimings: ABILITY_TIMINGS,
       abilityColors: ABILITY_COLORS,
       abilityCategories: ABILITY_CATEGORIES,
+      strikeOrderChoices: STRIKE_ORDER_CHOICES,
       keywordsString: Array.isArray(system.keywords) ? system.keywords.join(", ") : "",
       enrichedNotes,
       saveChoices: {
@@ -137,7 +161,6 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
         .filter(Boolean);
       delete submitData.keywordsInput;
     }
-    // Keep REINFORCEMENTS keyword synced with checkbox if unit
     if (this.document.type === "unit" && submitData.system) {
       const kw = new Set(submitData.system.keywords ?? this.document.system.keywords ?? []);
       const isReinf = submitData.system.isReinforcements ?? this.document.system.isReinforcements;
@@ -183,7 +206,9 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       itemData = {
         name: isRanged ? "新遠程武器 Ranged Weapon" : "新近戰武器 Melee Weapon",
         type: "weapon",
-        img: isRanged ? "icons/weapons/bows/shortbow-recurve-yellow.webp" : "icons/weapons/swords/greatsword-crossguard-steel.webp",
+        img: isRanged
+          ? "icons/weapons/bows/shortbow-recurve-yellow.webp"
+          : "icons/weapons/swords/greatsword-crossguard-steel.webp",
         system: {
           weaponType: isRanged ? "ranged" : "melee",
           range: isRanged ? 12 : 3,
@@ -200,13 +225,15 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       const isPassive = category === "passive";
       itemData = {
         name:
-          category === "regiment"
-            ? "先鋒軍團技能 Regiment Ability"
-            : category === "enhancement"
-              ? "將領強化 Enhancement"
-              : isPassive
-                ? "被動技能 Passive Ability"
-                : "戰爭卷軸技能 Warscroll Ability",
+          category === "battleTrait"
+            ? "陣營戰鬥特質 Battle Trait"
+            : category === "regiment"
+              ? "先鋒編隊技能 Regiment Ability"
+              : category === "enhancement"
+                ? "將領強化 Enhancement"
+                : isPassive
+                  ? "被動技能 Passive Ability"
+                  : "戰爭卷軸技能 Warscroll Ability",
         type: "ability",
         img: "icons/magic/symbols/runes-star-pentagon-orange.webp",
         system: {
@@ -244,6 +271,11 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const itemId = target.closest("[data-item-id]")?.dataset.itemId;
     const item = this.document.items.get(itemId);
     await item?.rollAttack();
+  }
+
+  static async #onRollAllWeapons(event, target) {
+    const wType = target.dataset.weaponType || "melee";
+    await AttackFlow.rollAllWeapons(this.document, wType);
   }
 
   static async #onUseAbility(event, target) {
@@ -285,6 +317,165 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       const revive = event.shiftKey;
       await this.document.healDamage(delta, { reviveModels: revive });
     }
+  }
+
+  static async #onReviveModel() {
+    await this.document.reviveModels(1);
+  }
+
+  static async #onPromptMortal() {
+    await AttackFlow.promptMortalDamage(this.document);
+  }
+
+  static async #onOpenForceJournal() {
+    const forceDef = DataPackManager.getForceDefinition(
+      this.document.system.forceKey ||
+        this.document.system.spearheadName ||
+        this.document.system.faction
+    );
+    if (forceDef) {
+      let j = game.journal?.find(
+        (x) => x.flags?.[SYSTEM_ID]?.journalKey === `active-force-${forceDef.key}`
+      );
+      if (!j && game.user?.isGM) {
+        j = await RulesJournalManager.createForceQuickJournal(forceDef);
+      }
+      if (j) {
+        j.sheet?.render(true);
+        return;
+      }
+    }
+    await RulesJournalManager.ensureCoreRulebook({ openAfter: true });
+  }
+
+  /**
+   * Pre-Battle 1-Click Picker for Regiment Ability (pick 1 of 2) and Enhancement (pick 1 of 4)!
+   */
+  static async #onPickSpearheadLoadout() {
+    if (!this.isEditable) return;
+    const forceDef = DataPackManager.getForceDefinition(
+      this.document.system.forceKey ||
+        this.document.system.spearheadName ||
+        this.document.system.faction
+    );
+    if (!forceDef || (!forceDef.regimentOptions?.length && !forceDef.enhancementOptions?.length)) {
+      ui.notifications.warn("目前未找到此單位對應的擴充資料包編隊／強化清單，您可直接點右上角手動新增技能卡！");
+      return;
+    }
+
+    const curReg = this.document.system.regimentAbility || "";
+    const curEnh = this.document.system.enhancement || "";
+
+    const regHtml = (forceDef.regimentOptions || [])
+      .map(
+        (r, i) => `
+        <label class="aos-section-card" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;">
+          <input type="radio" name="regIdx" value="${i}" ${r.name === curReg || (!curReg && i === 0) ? "checked" : ""} style="margin-top:4px;" />
+          <div style="font-size:12.5px;">
+            <strong>${foundry.utils.escapeHTML(r.name)}</strong>
+            <span class="w-tag">${foundry.utils.escapeHTML(r.timingLabel || r.timing || "被動")}</span>
+            <div style="margin-top:3px;color:#3f3a32;">${r.effect}</div>
+          </div>
+        </label>`
+      )
+      .join("");
+
+    const enhHtml = (forceDef.enhancementOptions || [])
+      .map(
+        (e, i) => `
+        <label class="aos-section-card" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;">
+          <input type="radio" name="enhIdx" value="${i}" ${e.name === curEnh || (!curEnh && i === 0) ? "checked" : ""} style="margin-top:4px;" />
+          <div style="font-size:12.5px;">
+            <strong>${foundry.utils.escapeHTML(e.name)}</strong>
+            <span class="w-tag">${foundry.utils.escapeHTML(e.timingLabel || e.timing || "被動")}</span>
+            <div style="margin-top:3px;color:#3f3a32;">${e.effect}</div>
+          </div>
+        </label>`
+      )
+      .join("");
+
+    return DialogV2.wait({
+      window: {
+        title: `戰前選配 — ${forceDef.folderName}`,
+        icon: "fa-solid fa-medal"
+      },
+      position: { width: 620 },
+      content: `
+        <div style="max-height:520px;overflow-y:auto;padding-right:4px;">
+          <p class="aos-rule-hint">依官方戰前準備步驟 2：挑選 <strong>1 項編隊技能 (2 選 1)</strong> 與 <strong>1 項將領強化 (4 選 1)</strong>，確認後將自動掛載完整規則卡片至本單位並發送開戰宣告至聊天室！</p>
+          <h4 style="margin:8px 0 4px;color:#7c5a1a;">一、選擇本場編隊技能 Regiment Ability (2 選 1)</h4>
+          ${regHtml}
+          <h4 style="margin:10px 0 4px;color:#5b2c6f;">二、選擇本場將領強化 Enhancement (4 選 1)</h4>
+          ${enhHtml}
+        </div>
+      `,
+      buttons: [
+        {
+          action: "apply",
+          label: "套用選配並宣告至聊天室",
+          icon: "fa-solid fa-check",
+          default: true,
+          callback: async (event, button) => {
+            const regIdx = Number(button.form.elements.regIdx?.value ?? 0);
+            const enhIdx = Number(button.form.elements.enhIdx?.value ?? 0);
+            const pickedReg = forceDef.regimentOptions?.[regIdx] ?? null;
+            const pickedEnh = forceDef.enhancementOptions?.[enhIdx] ?? null;
+
+            // Remove old regiment & enhancement items (keep battleTraits & warscroll items!)
+            const toDelete = this.document.items
+              .filter(
+                (i) =>
+                  i.type === "ability" &&
+                  (i.system.category === "regiment" || i.system.category === "enhancement")
+              )
+              .map((i) => i.id);
+            if (toDelete.length) {
+              await this.document.deleteEmbeddedDocuments("Item", toDelete);
+            }
+
+            const toCreate = [];
+            if (pickedReg) toCreate.push(DataPackManager.buildEmbeddedAbilityItem(pickedReg, "regiment"));
+            if (pickedEnh) toCreate.push(DataPackManager.buildEmbeddedAbilityItem(pickedEnh, "enhancement"));
+            if (toCreate.length) {
+              await this.document.createEmbeddedDocuments("Item", toCreate);
+            }
+
+            // Ensure battleTraits are also attached if missing on General
+            const hasBattleTrait = this.document.items.some(
+              (i) => i.type === "ability" && i.system.category === "battleTrait"
+            );
+            if (!hasBattleTrait && this.document.system.isGeneral && forceDef.battleTraits?.length) {
+              await this.document.createEmbeddedDocuments(
+                "Item",
+                forceDef.battleTraits.map((bt) => DataPackManager.buildEmbeddedAbilityItem(bt, "battleTrait"))
+              );
+            }
+
+            await this.document.update({
+              "system.regimentAbility": pickedReg?.name || "",
+              "system.enhancement": pickedEnh?.name || ""
+            });
+
+            await ChatMessage.create({
+              speaker: ChatMessage.getSpeaker({ actor: this.document }),
+              content: `
+                <div class="aos-chat-card">
+                  <header class="aos-card-header phase-gold">
+                    <span class="phase-tag">戰前軍團配置宣告 Pre-Battle Loadout</span>
+                    <h4>${this.document.name}（${foundry.utils.escapeHTML(forceDef.faction)}）</h4>
+                  </header>
+                  <div class="aos-card-body">
+                    ${pickedReg ? `<div style="margin-bottom:6px;"><strong>🛡️ 編隊技能：${foundry.utils.escapeHTML(pickedReg.name)}</strong><br/>${pickedReg.effect}</div>` : ""}
+                    ${pickedEnh ? `<div><strong>👑 將領強化：${foundry.utils.escapeHTML(pickedEnh.name)}</strong><br/>${pickedEnh.effect}</div>` : ""}
+                  </div>
+                </div>
+              `
+            });
+          }
+        },
+        { action: "cancel", label: "取消" }
+      ]
+    });
   }
 
   static async #onRecalcMaxHealth() {

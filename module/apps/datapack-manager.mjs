@@ -1,11 +1,16 @@
-import { DEFAULT_TACTIC_DECK, DEFAULT_TWIST_DECKS, SYSTEM_ID } from "../constants.mjs";
+import {
+  DEFAULT_BATTLEPACKS,
+  DEFAULT_TACTIC_DECK,
+  DEFAULT_TWIST_DECKS,
+  SYSTEM_ID
+} from "../constants.mjs";
+import { RulesJournalManager } from "./rules-journal.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
 /**
  * Registry and UI Manager for external Companion Modules and local JSON Data Packs
- * (armies, units, twist decks, and battle tactic decks).
- * Keeps the core system 100% copyright-clean while allowing seamless 1-click private pack loading!
+ * (armies, units, multi-season battlepacks, twist decks, battle tactic decks, and FVTT Journals).
  */
 export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   static instance = null;
@@ -13,11 +18,17 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   /** @type {Map<string, object>} */
   static registeredForces = new Map();
 
-  /** @type {object} */
+  /** @type {object|null} */
   static customTwistDecks = null;
 
-  /** @type {Array<object>} */
+  /** @type {Array<object>|null} */
   static customTacticDeck = null;
+
+  /** @type {object|null} */
+  static customBattlepacks = null;
+
+  /** @type {object|null} */
+  static lastRegisteredPack = null;
 
   searchQuery = "";
   allianceFilter = "all";
@@ -26,8 +37,8 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     id: "aos-spearhead-datapack-manager",
     classes: ["aos-spearhead", "aos-datapack-manager"],
     position: {
-      width: 680,
-      height: 700
+      width: 700,
+      height: 720
     },
     window: {
       title: "資料包與軍團匯入管理器 (Data Pack & Force Importer)",
@@ -40,6 +51,7 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       clearSelection: DataPackManager.#onClearSelection,
       uploadJsonFile: DataPackManager.#onUploadJsonFile,
       applyDecksToWorld: DataPackManager.#onApplyDecksToWorld,
+      syncJournalsToWorld: DataPackManager.#onSyncJournalsToWorld,
       setAllianceFilter: DataPackManager.#onSetAllianceFilter
     }
   };
@@ -60,11 +72,31 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /**
-   * Public API called by companion modules or uploaded JSON files to register forces & card decks.
-   * @param {object} pack
+   * Look up a registered force definition by key (or by matching folderName / spearheadName).
    */
-  static registerDataPack(pack, { persistToWorld = false } = {}) {
+  static getForceDefinition(keyOrName) {
+    if (!keyOrName) return null;
+    if (DataPackManager.registeredForces.has(keyOrName)) {
+      return DataPackManager.registeredForces.get(keyOrName);
+    }
+    const lower = String(keyOrName).toLowerCase();
+    for (const f of DataPackManager.registeredForces.values()) {
+      if (
+        f.folderName.toLowerCase().includes(lower) ||
+        (f.spearheadName && f.spearheadName.toLowerCase() === lower)
+      ) {
+        return f;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Public API called by companion modules or uploaded JSON files to register forces, battlepacks & card decks.
+   */
+  static registerDataPack(pack, { persistToWorld = false, syncJournals = true } = {}) {
     if (!pack || typeof pack !== "object") return { forcesAdded: 0, decksLoaded: false };
+    DataPackManager.lastRegisteredPack = pack;
 
     let forcesAdded = 0;
     if (pack.forces && typeof pack.forces === "object") {
@@ -73,10 +105,14 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
           key,
           alliance: forceDef.alliance || "Other",
           faction: forceDef.faction || "",
+          spearheadName: forceDef.spearheadName || "",
           folderName: forceDef.folderName || forceDef.name || key,
           color: forceDef.color || "#374151",
           side: forceDef.side || "attacker",
           battleTraitSummary: forceDef.battleTraitSummary || "",
+          battleTraits: Array.isArray(forceDef.battleTraits) ? forceDef.battleTraits : [],
+          regimentOptions: Array.isArray(forceDef.regimentOptions) ? forceDef.regimentOptions : [],
+          enhancementOptions: Array.isArray(forceDef.enhancementOptions) ? forceDef.enhancementOptions : [],
           units: Array.isArray(forceDef.units) ? forceDef.units : []
         });
         forcesAdded++;
@@ -92,12 +128,27 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       DataPackManager.customTacticDeck = foundry.utils.deepClone(pack.tacticDeck);
       decksLoaded = true;
     }
+    if (pack.battlepacks && typeof pack.battlepacks === "object") {
+      DataPackManager.customBattlepacks = foundry.utils.deepClone(pack.battlepacks);
+      decksLoaded = true;
+    }
 
-    if (persistToWorld && game.user?.isGM && game.settings.settings.has(`${SYSTEM_ID}.customDecks`)) {
+    if (
+      persistToWorld &&
+      globalThis.game?.user?.isGM &&
+      globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)
+    ) {
       game.settings.set(SYSTEM_ID, "customDecks", {
         twistDecks: DataPackManager.customTwistDecks,
-        tacticDeck: DataPackManager.customTacticDeck
+        tacticDeck: DataPackManager.customTacticDeck,
+        battlepacks: DataPackManager.customBattlepacks
       });
+    }
+
+    if (syncJournals && globalThis.game?.user?.isGM && globalThis.JournalEntry) {
+      RulesJournalManager.syncDataPackJournals(pack, { notify: false }).catch((err) =>
+        console.error(`${SYSTEM_ID} | Journal sync error:`, err)
+      );
     }
 
     if (DataPackManager.instance?.rendered) {
@@ -107,10 +158,42 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /**
+   * Get active Battlepacks dictionary (world setting -> module registered -> generic placeholder).
+   */
+  static getActiveBattlepacks() {
+    if (globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)) {
+      const saved = game.settings.get(SYSTEM_ID, "customDecks");
+      if (saved?.battlepacks && Object.keys(saved.battlepacks).length > 0) {
+        return saved.battlepacks;
+      }
+    }
+    if (DataPackManager.customBattlepacks && Object.keys(DataPackManager.customBattlepacks).length > 0) {
+      return DataPackManager.customBattlepacks;
+    }
+    // Wrap single customTacticDeck/customTwistDecks if legacy pack loaded without `battlepacks`
+    if (DataPackManager.customTacticDeck || DataPackManager.customTwistDecks) {
+      return {
+        standard: {
+          ...DEFAULT_BATTLEPACKS.standard,
+          tacticDeck: DataPackManager.getActiveTacticDeck()
+        }
+      };
+    }
+    return DEFAULT_BATTLEPACKS;
+  }
+
+  static getActiveBattlepack(battlepackId) {
+    const all = DataPackManager.getActiveBattlepacks();
+    if (battlepackId && all[battlepackId]) return all[battlepackId];
+    const firstKey = Object.keys(all)[0];
+    return all[firstKey] ?? DEFAULT_BATTLEPACKS.standard;
+  }
+
+  /**
    * Get active Twist Decks (world setting -> module registered -> clean generic placeholder).
    */
   static getActiveTwistDecks() {
-    if (game.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)) {
+    if (globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)) {
       const saved = game.settings.get(SYSTEM_ID, "customDecks");
       if (saved?.twistDecks) return saved.twistDecks;
     }
@@ -118,10 +201,18 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   /**
-   * Get active 12-card Tactic Deck (world setting -> module registered -> clean generic placeholder).
+   * Get active 12-card Tactic Deck for a given battlepackId (or default).
    */
-  static getActiveTacticDeck() {
-    if (game.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)) {
+  static getActiveTacticDeck(battlepackId = null) {
+    const packs = DataPackManager.getActiveBattlepacks();
+    if (battlepackId && packs[battlepackId]?.tacticDeck?.length) {
+      return packs[battlepackId].tacticDeck;
+    }
+    const firstBp = packs[Object.keys(packs)[0]];
+    if (firstBp?.tacticDeck?.length && firstBp.id !== "standard") {
+      return firstBp.tacticDeck;
+    }
+    if (globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.customDecks`)) {
       const saved = game.settings.get(SYSTEM_ID, "customDecks");
       if (saved?.tacticDeck?.length) return saved.tacticDeck;
     }
@@ -146,8 +237,13 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       );
     });
 
+    const bps = DataPackManager.getActiveBattlepacks();
+    const bpNames = Object.values(bps)
+      .filter((b) => b.id !== "standard")
+      .map((b) => b.label);
     const hasCustomDecks = Boolean(
-      DataPackManager.customTacticDeck?.length ||
+      bpNames.length ||
+        DataPackManager.customTacticDeck?.length ||
         (game.settings.settings.has(`${SYSTEM_ID}.customDecks`) &&
           game.settings.get(SYSTEM_ID, "customDecks")?.tacticDeck?.length)
     );
@@ -155,9 +251,12 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     return {
       ...context,
       totalRegistered: allForces.length,
+      battlepackSummary: bpNames.length ? bpNames.join(" ＋ ") : "",
       forces: filtered.map((f) => ({
         ...f,
         unitCount: f.units.length,
+        regimentCount: f.regimentOptions?.length || 0,
+        enhancementCount: f.enhancementOptions?.length || 0,
         unitNames: f.units.map((u) => u.name).join("、")
       })),
       allianceFilter: this.allianceFilter,
@@ -203,9 +302,9 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       try {
         const text = await file.text();
         const parsed = JSON.parse(text);
-        const res = DataPackManager.registerDataPack(parsed, { persistToWorld: true });
+        const res = DataPackManager.registerDataPack(parsed, { persistToWorld: true, syncJournals: true });
         ui.notifications.info(
-          `已載入資料包【${file.name}】：新增 ${res.forcesAdded} 支先鋒軍編制${res.decksLoaded ? "，並已啟用完整轉折卡/戰術卡牌組" : ""}！`
+          `已載入資料包【${file.name}】：新增 ${res.forcesAdded} 支先鋒軍編制${res.decksLoaded ? "、啟用完整雙賽季牌組並寫入 FVTT 日誌" : ""}！`
         );
       } catch (err) {
         console.error(err);
@@ -219,9 +318,23 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!game.user.isGM) return;
     await game.settings.set(SYSTEM_ID, "customDecks", {
       twistDecks: DataPackManager.getActiveTwistDecks(),
-      tacticDeck: DataPackManager.getActiveTacticDeck()
+      tacticDeck: DataPackManager.getActiveTacticDeck(),
+      battlepacks: DataPackManager.getActiveBattlepacks()
     });
-    ui.notifications.info("已將目前資料包的轉折卡與戰術牌組同步至本世界戰局追蹤器！");
+    ui.notifications.info("已將目前資料包的雙賽季轉折卡與戰術牌組同步至本世界戰局追蹤器！");
+  }
+
+  static async #onSyncJournalsToWorld() {
+    if (!game.user.isGM) {
+      ui.notifications.warn("僅限 GM 可寫入世界日誌！");
+      return;
+    }
+    await RulesJournalManager.ensureCoreRulebook({ forceUpdate: true, openAfter: true });
+    if (DataPackManager.lastRegisteredPack) {
+      await RulesJournalManager.syncDataPackJournals(DataPackManager.lastRegisteredPack, { notify: true });
+    } else {
+      ui.notifications.info("已更新 FVTT「📖 先鋒戰棋核心規則與操作手冊」日誌！");
+    }
   }
 
   static async #onImportSelectedForces() {
@@ -241,18 +354,46 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     const sideSelect = this.element.querySelector("select[name='importSide']")?.value || "default";
     const result = await DataPackManager.importForces(checkedKeys, { overrideSide: sideSelect });
     ui.notifications.info(
-      `匯入完成！共建立 ${result.forcesCount} 個陣營資料夾、${result.unitsCount} 支戰爭卷軸單位。`
+      `匯入完成！共建立 ${result.forcesCount} 個陣營資料夾、${result.unitsCount} 支戰爭卷軸單位（並已於「📖 日誌」建立參戰軍團規則卡）。`
     );
   }
 
   /**
-   * Instantiate selected force keys as World Folders + Unit Actors with embedded Weapons & Abilities.
+   * Convert a pack ability option (Battle Trait, Regiment Ability, Enhancement) into an embedded Item payload.
+   */
+  static buildEmbeddedAbilityItem(opt, category) {
+    return {
+      name: opt.name,
+      type: "ability",
+      img:
+        category === "battleTrait"
+          ? "icons/magic/symbols/runes-star-pentagon-orange.webp"
+          : category === "regiment"
+            ? "icons/sundries/flags/banner-symbol-axe-gold.webp"
+            : "icons/equipment/neck/amulet-round-gold-blue.webp",
+      system: {
+        category,
+        timing: opt.timing || "passive",
+        timingDetail: opt.timingDetail || opt.timingLabel || "",
+        colorCode: opt.colorCode || (opt.timing === "passive" ? "green" : "yellow"),
+        oncePer: opt.oncePer || "none",
+        rollFormula: opt.rollFormula || "",
+        targetRoll: opt.targetRoll || 0,
+        declare: opt.declare || "",
+        effect: opt.effect || "<p>—</p>",
+        keywords: opt.keywords || []
+      }
+    };
+  }
+
+  /**
+   * Instantiate selected force keys as World Folders + Unit Actors with embedded Weapons,
+   * Battle Traits, default Regiment Ability & Enhancement, plus a dedicated Force Journal Entry!
    */
   static async importForces(forceKeys = [], { overrideSide = "default" } = {}) {
     let forcesCount = 0;
     let unitsCount = 0;
 
-    // Create top-level alliance parent folders if needed
     for (const key of forceKeys) {
       const pack = DataPackManager.registeredForces.get(key);
       if (!pack) continue;
@@ -267,12 +408,38 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       }
       forcesCount++;
 
+      // Write dedicated quick-reference Journal Entry for this imported Spearhead force
+      await RulesJournalManager.createForceQuickJournal(pack);
+
       for (const unitSpec of pack.units) {
         const sysData = foundry.utils.deepClone(unitSpec.system || {});
+        sysData.forceKey = key;
+
         if (overrideSide === "attacker" || overrideSide === "defender") {
           sysData.side = overrideSide;
         } else if (!sysData.side) {
           sysData.side = pack.side || "attacker";
+        }
+
+        const embeddedItems = foundry.utils.deepClone(unitSpec.items || []);
+
+        // Automatically attach Battle Traits + default 1st Regiment Ability + 1st Enhancement to the General!
+        if (sysData.isGeneral) {
+          if (Array.isArray(pack.battleTraits)) {
+            for (const bt of pack.battleTraits) {
+              embeddedItems.push(DataPackManager.buildEmbeddedAbilityItem(bt, "battleTrait"));
+            }
+          }
+          if (Array.isArray(pack.regimentOptions) && pack.regimentOptions.length > 0) {
+            const firstReg = pack.regimentOptions[0];
+            sysData.regimentAbility = firstReg.name;
+            embeddedItems.push(DataPackManager.buildEmbeddedAbilityItem(firstReg, "regiment"));
+          }
+          if (Array.isArray(pack.enhancementOptions) && pack.enhancementOptions.length > 0) {
+            const firstEnh = pack.enhancementOptions[0];
+            sysData.enhancement = firstEnh.name;
+            embeddedItems.push(DataPackManager.buildEmbeddedAbilityItem(firstEnh, "enhancement"));
+          }
         }
 
         const fallbackImg =
@@ -288,8 +455,8 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
           system: sysData
         });
 
-        if (unitSpec.items?.length) {
-          await actor.createEmbeddedDocuments("Item", foundry.utils.deepClone(unitSpec.items));
+        if (embeddedItems.length) {
+          await actor.createEmbeddedDocuments("Item", embeddedItems);
         }
         await actor.syncTokenDimensions({ updatePlaced: false, notify: false });
         unitsCount++;
