@@ -360,7 +360,7 @@
                   <div class="ab-effect"><strong>效果 Effect：</strong>{{{ab.system.effect}}}</div>
                   {{#if ab.system.keywords.length}}
                     <div class="ab-kw">
-                      {{#each ab.system.keywords as |k|}}<span>{{k}}</span>{{/each}}
+                      {{#each ab.system.keywords as |k|}}<span>{{kwZh k}}</span>{{/each}}
                     </div>
                   {{/if}}
                 </div>
@@ -409,10 +409,15 @@
           </div>
         {{/if}}
 
-        <!-- Keywords Footer Bar (Official Warscroll Bottom Strip) -->
-        <div class="aos-keywords-bar">
-          <label>關鍵字 KEYWORDS</label>
-          <input type="text" name="keywordsInput" value="{{keywordsString}}" placeholder="INFANTRY, HERO, CHAMPION, FLY, REINFORCEMENTS (以逗號分隔)" />
+        <!-- Keywords Footer Bar (Official Warscroll Bottom Strip with Chinese Badges) -->
+        <div class="aos-keywords-bar" style="flex-direction:column;align-items:stretch;gap:5px;">
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
+            <label style="margin-right:6px;">關鍵字</label>
+            {{#each system.keywords as |k|}}
+              <span class="aos-badge gold">{{kwZh k}}</span>
+            {{/each}}
+          </div>
+          <input type="text" name="keywordsInput" value="{{keywordsString}}" placeholder="輸入關鍵字（例如：步兵, 英雄, 飛行, 增援；支援中英文逗號分隔）" />
         </div>
       </section>
 

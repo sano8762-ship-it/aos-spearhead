@@ -108,18 +108,16 @@ export class RoundPhaseHud {
     </button><button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeploymentOverlay" title="顯示或隱藏戰場上的可部署區域與 6\" 中立緩衝帶">
       <i class="fa-solid fa-border-all"></i> 部署區
     </button>`;
-    const boardSwitcherHtml = isGM
-      ? `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（不影響棋子位置）">${BATTLEMAT_BOARDS.map((b) => {
-          const sel =
-            (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
-          const shortLbl = b.label.split(" (")[0];
-          return `<option value="${esc(b.id)}" ${sel}>${esc(shortLbl)}</option>`;
-        }).join("")}</select>`
-      : "";
+    const boardSwitcherHtml = `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（後攻／防守方選定場地）">${BATTLEMAT_BOARDS.map((b) => {
+      const sel =
+        (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
+      const shortLbl = b.label.split(" (")[0];
+      return `<option value="${esc(b.id)}" ${sel}>${esc(shortLbl)}</option>`;
+    }).join("")}</select>`;
 
     const twistBanner = twistName
       ? `<div class="aos-hud-twist" title="${esc(twistSummary)}"><i class="fa-solid fa-hurricane"></i> <strong>轉折：</strong>${esc(twistName)}</div>`
-      : `<div class="aos-hud-twist is-empty"><i class="fa-solid fa-circle-info"></i> 尚未抽轉折卡 — 點右側「開輪擲骰抽牌」一鍵開局</div>`;
+      : `<div class="aos-hud-twist is-empty"><i class="fa-solid fa-circle-info"></i> 尚未抽轉折卡 — 第 1 輪先點「比先後攻」選場地與部署區，再點「開輪擲骰抽牌」</div>`;
 
     return `
       <div class="aos-hud-bar">
@@ -147,6 +145,9 @@ export class RoundPhaseHud {
         <div class="aos-hud-actions">
           ${deployBtnHtml}
           ${boardSwitcherHtml}
+          <button type="button" class="aos-hud-btn" data-aos-hud="rollOff" title="戰前擲骰比先後攻 (1D6 vs 1D6) → 後攻選擇場地、底板與部署方式（對邊／斜邊）">
+            <i class="fa-solid fa-dice-d6"></i> 比先後攻
+          </button>
           <button type="button" class="aos-hud-btn gold" data-aos-hud="startRound" title="一鍵執行每輪開始：先攻擲骰 (1D6 vs 1D6) + 判定劣勢方 + 抽轉折卡 + 雙方戰術卡補滿 3 張">
             <i class="fa-solid fa-dice"></i> 開輪擲骰抽牌
           </button>
@@ -208,6 +209,8 @@ export class RoundPhaseHud {
           await BattleTrackerApp.switchActiveSide(btn.dataset.side, tid);
         } else if (act === "endTurn") {
           await BattleTrackerApp.endTurn(tid);
+        } else if (act === "rollOff") {
+          await BattleTrackerApp.runPriorityRollOff(tid);
         } else if (act === "startRound") {
           await BattleTrackerApp.runStartOfRoundSequence(tid);
         } else if (act === "toggleDeployment") {

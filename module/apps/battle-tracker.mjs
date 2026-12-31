@@ -901,18 +901,29 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
   static async #onRollPriority() {
     const tid = this.getActiveTableId();
+    await BattleTrackerApp.runPriorityRollOff(tid);
+  }
+
+  /**
+   * Perform an immediate 1D6 vs 1D6 priority roll-off.
+   * On Round 1: auto-rerolls ties, lets players decide Attacker (先攻) / Defender (後攻),
+   * lets the Defender pick Battlefield Realm side, Battlemat Board floor, and Deployment (對邊/斜邊),
+   * swaps the live Scene board immediately, and displays the deployable zones overlay!
+   */
+  static async runPriorityRollOff(tableId = null) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
     const state = BattleTrackerApp.getState(tid);
 
-    if (state.round === 1) {
-      const doPreBattleRoll = await DialogV2.confirm({
-        window: { title: "第 1 輪決定先後攻與部署方式" },
-        content: `<p>依官方先鋒模式規則：<strong>第 1 戰鬥輪次不進行先攻擲骰</strong>，而是戰前先決定<strong>進攻方／防守方</strong>，再由防守方選擇<strong>部署方式（對邊／斜邊）</strong>，最後由進攻方決定<strong>誰先手</strong>。<br/>是否要立即擲一次 1D6 拼點骰，並在結果視窗選擇<strong>先後攻與部署方式（對邊／斜邊）</strong>？</p>`
-      });
-      if (!doPreBattleRoll) return;
-    }
+    let atkRoll = await new foundry.dice.Roll("1d6").evaluate();
+    let defRoll = await new foundry.dice.Roll("1d6").evaluate();
+    let rerollCount = 0;
 
-    const atkRoll = await new foundry.dice.Roll("1d6").evaluate();
-    const defRoll = await new foundry.dice.Roll("1d6").evaluate();
+    // On Round 1 pre-battle roll-off, reroll ties until there is a clear winner
+    while (state.round === 1 && atkRoll.total === defRoll.total && rerollCount < 10) {
+      rerollCount++;
+      atkRoll = await new foundry.dice.Roll("1d6").evaluate();
+      defRoll = await new foundry.dice.Roll("1d6").evaluate();
+    }
 
     let winnerSide = "attacker";
     let tieNote = "";
@@ -922,7 +933,13 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       winnerSide = "defender";
     } else {
       winnerSide = state.firstTurnSide || "attacker";
-      tieNote = `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
+      tieNote =
+        state.round === 1
+          ? `（連續平手，暫由【${state.sides[winnerSide].label}】勝出）`
+          : `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
+    }
+    if (rerollCount > 0 && state.round === 1) {
+      tieNote = `（先前平手已自動重擲 ${rerollCount} 次分出勝負）`;
     }
 
     await postTableChatMessage(tid, {
@@ -930,38 +947,83 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-gold">
-            <span class="phase-tag">${state.round === 1 ? "戰前決定先後攻 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
-            <h4>贏家：【${state.sides[winnerSide].label}】</h4>
+            <span class="phase-tag">${state.round === 1 ? "戰前擲骰比先後攻 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
+            <h4><i class="fa-solid fa-dice"></i> 拼點贏家：【${state.sides[winnerSide].label}】</h4>
           </header>
           <div class="aos-card-body">
-            <p>${state.sides.attacker.label}：<span class="die-pip hit">${atkRoll.total}</span> ｜ ${state.sides.defender.label}：<span class="die-pip hit">${defRoll.total}</span></p>
-            ${tieNote ? `<p class="aos-rule-hint">${tieNote}</p>` : ""}
+            <p style="margin:0;">${state.sides.attacker.label}：<span class="die-pip hit">${atkRoll.total}</span> ｜ ${state.sides.defender.label}：<span class="die-pip hit">${defRoll.total}</span></p>
+            ${tieNote ? `<p class="aos-rule-hint" style="margin:4px 0 0;">${tieNote}</p>` : ""}
           </div>
         </div>
       `
     });
 
     if (state.round === 1) {
-      const otherSide = winnerSide === "attacker" ? "defender" : "attacker";
+      const { BATTLEMAT_BOARDS, BattlefieldGenerator } = await import("./battlefield-generator.mjs");
+      const bp = DataPackManager.getActiveBattlepack(state.battlepackId);
+      const realms = bp.realms || [{ id: "aqshy", label: "熔岩戰場 A" }, { id: "ghyran", label: "翡翠戰場 B" }];
+      const tbl = TableManager.getTable(tid);
+      const scene =
+        (tbl?.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
+        globalThis.canvas?.scene ||
+        null;
+      const curBg = BattlefieldGenerator.getSceneBackgroundSrc(scene);
+
+      const realmOptionsHtml = realms
+        .map(
+          (r) =>
+            `<option value="${foundry.utils.escapeHTML(r.id)}" ${r.id === state.realm ? "selected" : ""}>${foundry.utils.escapeHTML(r.label)}</option>`
+        )
+        .join("");
+
+      const boardOptionsHtml = BATTLEMAT_BOARDS.map((b) => {
+        const sel = (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
+        return `<option value="${foundry.utils.escapeHTML(b.id)}" ${sel}>${foundry.utils.escapeHTML(b.label)}</option>`;
+      }).join("");
+
       const curDeploy = state.deployment === "diagonal" ? "diagonal" : "horizontal";
       const result = await DialogV2.wait({
-        window: { title: `開局設定：先後攻與部署方式 — ${state.sides[winnerSide].label} 獲勝` },
-        position: { width: 470 },
+        window: {
+          title: `開局設定：先後攻 ＆ 後攻選場地 — ${state.sides[winnerSide].label} 獲勝`,
+          icon: "fa-solid fa-dice"
+        },
+        position: { width: 520 },
         content: `
           <div class="aos-form-grid">
-            <p style="margin:0 0 6px;">拼點贏家：<strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。請決定第 1 輪先後手與本場部署方式：</p>
+            <p class="aos-rule-hint" style="margin:0 0 6px;">
+              🎲 拼點結果：<strong>${foundry.utils.escapeHTML(state.sides.attacker.label)} ${atkRoll.total} 點</strong> vs <strong>${foundry.utils.escapeHTML(state.sides.defender.label)} ${defRoll.total} 點</strong> → 贏家 <strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。
+            </p>
             <div class="form-group">
-              <label>部署方式 Deployment（由防守方選擇）</label>
+              <label>① 角色分配（誰先攻＝進攻方／誰後攻＝防守方）</label>
+              <select name="swapSides">
+                <option value="keep" selected>維持現狀：${foundry.utils.escapeHTML(state.sides.attacker.label)} 為進攻方（先攻）／${foundry.utils.escapeHTML(state.sides.defender.label)} 為防守方（後攻）</option>
+                <option value="swap">互換攻守：${foundry.utils.escapeHTML(state.sides.defender.label)} 改當進攻方（先攻）／${foundry.utils.escapeHTML(state.sides.attacker.label)} 改當防守方（後攻）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>② 後攻方（防守方）選擇場地界域面 Realm Side</label>
+              <select name="realm">
+                ${realmOptionsHtml}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>③ 後攻方（防守方）選擇戰場底板風格 Battlemat Board</label>
+              <select name="boardId">
+                ${boardOptionsHtml}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>④ 後攻方（防守方）選擇部署方式 Deployment（確認後立即顯示可部署區域）</label>
               <select name="deployment">
                 <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
                 <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
               </select>
             </div>
             <div class="form-group">
-              <label>第 1 輪先手方（由進攻方決定誰先動）</label>
+              <label>⑤ 先攻方（進攻方）決定第 1 輪誰先手行動</label>
               <select name="firstTurnSide">
-                <option value="${winnerSide}" selected>${foundry.utils.escapeHTML(state.sides[winnerSide].label)} 先手</option>
-                <option value="${otherSide}">${foundry.utils.escapeHTML(state.sides[otherSide].label)} 先手</option>
+                <option value="attacker" selected>進攻方（先攻）先手</option>
+                <option value="defender">防守方（後攻）先手</option>
               </select>
             </div>
           </div>
@@ -969,37 +1031,71 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         buttons: [
           {
             action: "confirm",
-            label: "確認先後攻與部署",
+            label: "確認開局並套用場地與部署區",
             icon: "fa-solid fa-check",
             default: true,
-            callback: (ev, btn) => ({
-              deployment: btn.form.elements.deployment.value === "diagonal" ? "diagonal" : "horizontal",
-              firstTurnSide: btn.form.elements.firstTurnSide.value === "defender" ? "defender" : "attacker"
-            })
+            callback: (ev, btn) => {
+              const f = btn.form.elements;
+              return {
+                swapSides: f.swapSides.value === "swap",
+                realm: f.realm.value || state.realm,
+                boardId: f.boardId.value || "ash",
+                deployment: f.deployment.value === "diagonal" ? "diagonal" : "horizontal",
+                firstTurnSide: f.firstTurnSide.value === "defender" ? "defender" : "attacker"
+              };
+            }
           },
           { action: "cancel", label: "取消" }
         ]
       });
 
       if (!result || typeof result !== "object") return;
-      await BattleTrackerApp.setDeployment(result.deployment, tid, { notify: false });
+
+      if (result.swapSides) {
+        await TableManager.updateConfig((cfg) => {
+          const t = cfg.tables[tid];
+          if (!t) return;
+          const tmp = t.attackerUserId;
+          t.attackerUserId = t.defenderUserId;
+          t.defenderUserId = tmp;
+        });
+      }
+
       await BattleTrackerApp.updateState((s) => {
+        if (result.swapSides) {
+          const tmp = foundry.utils.deepClone(s.sides.attacker);
+          s.sides.attacker = foundry.utils.deepClone(s.sides.defender);
+          s.sides.defender = tmp;
+        }
+        s.realm = result.realm;
+        s.deployment = result.deployment;
         s.firstTurnSide = result.firstTurnSide;
         s.activeSide = result.firstTurnSide;
         s.turnInRound = 1;
         s.phaseIndex = 0;
       }, tid);
 
+      if (scene) {
+        await BattlefieldGenerator.switchCurrentSceneBoard(result.boardId, { scene });
+      }
+      await BattleTrackerApp.setDeployment(result.deployment, tid, { notify: false });
+
+      const updated = BattleTrackerApp.getState(tid);
       const deployLabel = result.deployment === "diagonal" ? "斜邊部署 Diagonal" : "對邊部署 Horizontal";
+      const chosenRealm = realms.find((r) => r.id === result.realm)?.label || result.realm;
+      const chosenBoard = BATTLEMAT_BOARDS.find((b) => b.id === result.boardId)?.label || result.boardId;
+
       await postTableChatMessage(tid, {
         content: `
           <div class="aos-chat-card">
             <header class="aos-card-header phase-dark">
-              <span class="phase-tag">開局部署與先後攻已定</span>
-              <h4>${deployLabel} · ${state.sides[result.firstTurnSide].label} 先手</h4>
+              <span class="phase-tag">開局設定完成 · 場地與可部署區域已顯示</span>
+              <h4>${deployLabel} · ${updated.sides[result.firstTurnSide].label} 先手</h4>
             </header>
             <div class="aos-card-body">
-              <p style="margin:0;">戰場部署線已即時更新為<strong>${deployLabel}</strong>，請雙方依領土分區完成部署後點擊「開輪擲骰抽牌」開始第 1 輪！</p>
+              <p style="margin:0 0 4px;"><strong>先攻（進攻方）：</strong>${updated.sides.attacker.label} ｜ <strong>後攻（防守方）：</strong>${updated.sides.defender.label}</p>
+              <p style="margin:0 0 4px;"><strong>後攻選定場地：</strong>${chosenRealm} / ${chosenBoard}</p>
+              <p style="margin:0;">戰場可部署區域與 6" 中立緩衝帶已顯示，請雙方依顏色分區部署完畢後點擊「開輪擲骰抽牌」！</p>
             </div>
           </div>
         `

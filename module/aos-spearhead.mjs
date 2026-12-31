@@ -1,4 +1,4 @@
-import { SYSTEM_ID } from "./constants.mjs";
+import { formatKeywordZh, registerKeywordTranslations, SYSTEM_ID } from "./constants.mjs";
 import { ObjectiveDataModel, TerrainDataModel, UnitDataModel } from "./data/actor-models.mjs";
 import {
   AbilityDataModel,
@@ -39,7 +39,8 @@ function registerHandlebarsHelpers() {
     lt: (a, b) => Number(a) < Number(b),
     lte: (a, b) => Number(a) <= Number(b),
     and: (a, b) => Boolean(a && b),
-    or: (a, b) => Boolean(a || b)
+    or: (a, b) => Boolean(a || b),
+    kwZh: (k) => formatKeywordZh(k)
   };
   for (const [name, fn] of Object.entries(helpers)) {
     if (!Handlebars.helpers[name]) {
@@ -71,7 +72,9 @@ Hooks.once("init", () => {
       opts ? BattlefieldGenerator.generateScene(opts) : BattlefieldGenerator.promptCreateScene(),
     measureDistance: () => promptMeasureSelectedToTarget(),
     toggleCombatAuras: () => TokenAuras.toggleGlobalCombatRange(),
-    toggleMoveLimit: () => TokenMoveLimiter.toggleEnforcement()
+    toggleMoveLimit: () => TokenMoveLimiter.toggleEnforcement(),
+    registerKeywordTranslations: (map) => registerKeywordTranslations(map),
+    formatKeywordZh: (k) => formatKeywordZh(k)
   };
 
   // Document & Canvas Placeable Classes
@@ -456,6 +459,14 @@ Hooks.once("ready", async () => {
       const msg = game.messages?.get(payload.messageId);
       if (msg && !msg.flags?.[SYSTEM_ID]?.resolved) {
         await msg.update({ [`flags.${SYSTEM_ID}.resolved`]: true });
+      }
+    } else if (payload?.type === "switchSceneBoard" && payload.boardId) {
+      const sc =
+        (payload.sceneId && game.scenes?.get(payload.sceneId)) ||
+        canvas?.scene ||
+        null;
+      if (sc) {
+        await BattlefieldGenerator.switchCurrentSceneBoard(payload.boardId, { scene: sc });
       }
     }
   });

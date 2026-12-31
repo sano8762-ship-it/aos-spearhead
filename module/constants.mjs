@@ -203,3 +203,91 @@ export const DEFAULT_BATTLEPACKS = {
     tacticDeck: DEFAULT_TACTIC_DECK
   }
 };
+
+/**
+ * Generic copyright-clean Traditional Chinese labels for tabletop wargame keywords.
+ * Companion data packs may register additional faction-specific labels via registerKeywordTranslations().
+ */
+export const KEYWORD_ZH_MAP = {
+  // Roles & Types
+  HERO: "英雄",
+  INFANTRY: "步兵",
+  CAVALRY: "騎兵",
+  MONSTER: "巨獸",
+  "WAR MACHINE": "戰爭機器",
+  FLY: "飛行",
+  REINFORCEMENTS: "增援",
+  CHAMPION: "隊長",
+  MUSICIAN: "樂手",
+  "STANDARD BEARER": "旗手",
+  WIZARD: "巫師",
+  PRIEST: "祭司",
+  UNIQUE: "唯一",
+  WARMASTER: "戰帥",
+  BEAST: "野獸",
+  SWARM: "蟲群",
+  DAEMON: "惡魔",
+  HUMAN: "人類",
+  DUARDIN: "矮人",
+  AELF: "精靈",
+  VAMPIRE: "吸血鬼",
+  GARGANT: "巨人",
+  SKYVESSEL: "飛艇",
+  GHOLEM: "魔像",
+  // Grand Alliances (generic fantasy categories)
+  ORDER: "秩序",
+  CHAOS: "渾沌",
+  DEATH: "死亡",
+  DESTRUCTION: "毀滅",
+  // Common Ability & Weapon Keywords
+  CORE: "核心",
+  MOVE: "移動",
+  RUN: "奔跑",
+  RETREAT: "撤退",
+  CHARGE: "衝鋒",
+  SHOOT: "射擊",
+  FIGHT: "近戰",
+  SPELL: "法術",
+  PRAYER: "祈禱",
+  RAMPAGE: "暴走",
+  REACTION: "反應",
+  PASSIVE: "被動",
+  DEPLOY: "部署",
+  WARD: "守護",
+  COMPANION: "夥伴",
+  "SHOOT IN COMBAT": "近戰射擊",
+  "ANTI-INFANTRY": "反步兵",
+  "ANTI-CAVALRY": "反騎兵",
+  "ANTI-HERO": "反英雄",
+  "ANTI-MONSTER": "反巨獸",
+  "ANTI-CHARGE": "反衝鋒",
+  "ANTI-FLY": "反飛行"
+};
+
+export const EXTRA_KEYWORD_ZH_MAP = {};
+
+export function registerKeywordTranslations(map = {}) {
+  for (const [k, v] of Object.entries(map || {})) {
+    const key = String(k || "").trim().toUpperCase();
+    const val = String(v || "").trim();
+    if (key && val) EXTRA_KEYWORD_ZH_MAP[key] = val;
+  }
+}
+
+export function formatKeywordZh(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  // If already contains CJK characters, return as-is
+  if (/[\u4e00-\u9fff]/.test(s)) return s;
+  const upper = s.toUpperCase();
+  if (EXTRA_KEYWORD_ZH_MAP[upper]) return EXTRA_KEYWORD_ZH_MAP[upper];
+  if (KEYWORD_ZH_MAP[upper]) return KEYWORD_ZH_MAP[upper];
+  // Handle "WARD (5+)" or "WIZARD (1)" patterns
+  const m = upper.match(/^([A-Z \-]+?)\s*\((.+)\)$/);
+  if (m) {
+    const base = EXTRA_KEYWORD_ZH_MAP[m[1].trim()] || KEYWORD_ZH_MAP[m[1].trim()];
+    if (base) return `${base} (${m[2].trim()})`;
+  }
+  return s;
+}
+

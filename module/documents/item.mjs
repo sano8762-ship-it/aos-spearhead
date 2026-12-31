@@ -1,3 +1,4 @@
+import { formatKeywordZh } from "../constants.mjs";
 import { AttackFlow } from "../dice/attack-flow.mjs";
 
 /**
@@ -54,7 +55,7 @@ export class AosItem extends foundry.documents.Item {
     }
 
     const keywordsHTML = this.system.keywords?.length
-      ? `<div class="aos-card-keywords">${this.system.keywords.map((k) => `<span>${k}</span>`).join("")}</div>`
+      ? `<div class="aos-card-keywords">${this.system.keywords.map((k) => `<span>${formatKeywordZh(k)}</span>`).join("")}</div>`
       : "";
 
     await ChatMessage.create({

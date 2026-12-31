@@ -142,14 +142,19 @@ export class BattlefieldGenerator {
    * Live-swap the currently viewed Scene's background battlemat board in one click (no tokens moved/deleted).
    */
   static async switchCurrentSceneBoard(boardId, { scene = null } = {}) {
-    if (!globalThis.game?.user?.isGM) {
-      globalThis.ui?.notifications?.warn?.("僅限 GM 可更換戰場底板！");
-      return false;
-    }
     const targetScene = scene || globalThis.canvas?.scene;
     if (!targetScene) {
       globalThis.ui?.notifications?.warn?.("請先開啟一張戰場場景！");
       return false;
+    }
+    if (!globalThis.game?.user?.isGM) {
+      globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, {
+        type: "switchSceneBoard",
+        boardId,
+        sceneId: targetScene.id
+      });
+      globalThis.ui?.notifications?.info?.("已送出場地底板更換請求給 GM！");
+      return true;
     }
     const preset = BATTLEMAT_BOARDS.find((b) => b.id === boardId);
     let deployment = "horizontal";
