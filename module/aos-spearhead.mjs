@@ -13,6 +13,7 @@ import { AosItemSheet } from "./sheets/item-sheet.mjs";
 import { AttackFlow } from "./dice/attack-flow.mjs";
 import { TokenAuras } from "./canvas/auras.mjs";
 import { DeploymentOverlay } from "./canvas/deployment-overlay.mjs";
+import { SquadDropManager } from "./canvas/squad-drop.mjs";
 import { createAosTokenClass, TokenMoveLimiter } from "./canvas/move-limiter.mjs";
 import { promptMeasureSelectedToTarget } from "./canvas/measurement.mjs";
 import { BattlefieldGenerator } from "./apps/battlefield-generator.mjs";
@@ -188,6 +189,7 @@ Hooks.once("init", () => {
   TokenAuras.registerHooks();
   DeploymentOverlay.registerHooks();
   TokenMoveLimiter.registerHooks();
+  SquadDropManager.registerHooks();
   TabbedChatManager.registerHooks();
   RoundPhaseHud.registerHooks();
 
