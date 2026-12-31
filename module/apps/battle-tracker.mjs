@@ -149,6 +149,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       endTurn: BattleTrackerApp.#onEndTurn,
       rollPriority: BattleTrackerApp.#onRollPriority,
       startNewRound: BattleTrackerApp.#onStartNewRound,
+      startRoundSequence: BattleTrackerApp.#onStartRoundSequence,
       resetBattle: BattleTrackerApp.#onResetBattle,
       openRulesJournal: BattleTrackerApp.#onOpenRulesJournal,
       openTableLobby: BattleTrackerApp.#onOpenTableLobby,
@@ -194,6 +195,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     if (BattleTrackerApp.instance?.rendered) {
       BattleTrackerApp.instance.render();
     }
+    globalThis.Hooks?.callAll?.("aosBattleStateChanged");
   }
 
   getActiveTableId() {
@@ -503,57 +505,53 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   }
 
-  static async #onSetPhase(event, target) {
-    const tid = this.getActiveTableId();
-    const idx = Number(target.dataset.index || 0);
+  static async setPhase(index, tableId = null) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const clamped = Math.max(0, Math.min(TURN_PHASES.length - 1, Number(index) || 0));
+    const state = BattleTrackerApp.getState(tid);
+    const phase = TURN_PHASES[clamped] ?? TURN_PHASES[0];
     await BattleTrackerApp.updateState(async (s) => {
-      s.phaseIndex = Math.max(0, Math.min(TURN_PHASES.length - 1, idx));
-      if (s.phaseIndex === 0) {
+      s.phaseIndex = clamped;
+      if (clamped === 0) {
         s.turnStartObjectives = captureSceneObjectivesSnapshot(tid);
       }
     }, tid);
-  }
-
-  static async #onPrevPhase() {
-    const tid = this.getActiveTableId();
-    await BattleTrackerApp.updateState(async (s) => {
-      s.phaseIndex = Math.max(0, s.phaseIndex - 1);
-    }, tid);
-  }
-
-  static async #onNextPhase() {
-    const tid = this.getActiveTableId();
-    const state = BattleTrackerApp.getState(tid);
-    if (state.phaseIndex < TURN_PHASES.length - 1) {
-      const nextIdx = state.phaseIndex + 1;
-      const nextPhase = TURN_PHASES[nextIdx];
-      await BattleTrackerApp.updateState((s) => {
-        s.phaseIndex = nextIdx;
-      }, tid);
-      if (state.announcePhases) {
-        await postTableChatMessage(tid, {
-          content: `
-            <div class="aos-chat-card">
-              <header class="aos-card-header" style="background:${nextPhase.color};">
-                <span class="phase-tag">第 ${state.round} 輪 · ${state.sides[state.activeSide].label}</span>
-                <h4><i class="${nextPhase.icon}"></i> 進入【${nextPhase.label}】</h4>
-              </header>
-              <div class="aos-card-body">
-                <p class="aos-rule-hint" style="margin:0;">${nextPhase.reminder}</p>
-              </div>
+    if (state.announcePhases && clamped !== state.phaseIndex) {
+      await postTableChatMessage(tid, {
+        content: `
+          <div class="aos-chat-card">
+            <header class="aos-card-header" style="background:${phase.color};">
+              <span class="phase-tag">第 ${state.round}/${state.maxRounds} 輪 · 第 ${state.turnInRound}/2 回合 · ${state.sides[state.activeSide].label}</span>
+              <h4><i class="${phase.icon}"></i> 進入【${phase.label}】</h4>
+            </header>
+            <div class="aos-card-body">
+              <p class="aos-rule-hint" style="margin:0;">${phase.reminder}</p>
             </div>
-          `
-        });
-      }
-    } else {
-      await BattleTrackerApp.#onEndTurn.call(this);
+          </div>
+        `
+      });
     }
   }
 
-  static async #onSwitchActiveSide(event, target) {
-    const tid = this.getActiveTableId();
-    const side = target.dataset.side;
+  static async prevPhase(tableId = null) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const state = BattleTrackerApp.getState(tid);
+    await BattleTrackerApp.setPhase(Math.max(0, state.phaseIndex - 1), tid);
+  }
+
+  static async nextPhase(tableId = null) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const state = BattleTrackerApp.getState(tid);
+    if (state.phaseIndex < TURN_PHASES.length - 1) {
+      await BattleTrackerApp.setPhase(state.phaseIndex + 1, tid);
+    } else {
+      await BattleTrackerApp.endTurn(tid);
+    }
+  }
+
+  static async switchActiveSide(side, tableId = null) {
     if (side !== "attacker" && side !== "defender") return;
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
     await BattleTrackerApp.updateState((s) => {
       s.activeSide = side;
       if (s.turnInRound === 1 && s.phaseIndex === 0) {
@@ -572,8 +570,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }, tid);
   }
 
-  static async #onEndTurn() {
-    const tid = this.getActiveTableId();
+  static async endTurn(tableId = null) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
     const state = BattleTrackerApp.getState(tid);
     if (state.turnInRound === 1) {
       const nextSide = state.activeSide === "attacker" ? "defender" : "attacker";
@@ -589,52 +587,193 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         content: `
           <div class="aos-chat-card">
             <header class="aos-card-header phase-purple">
-              <span class="phase-tag">第 ${state.round} 戰鬥輪次 · 下半回合</span>
+              <span class="phase-tag">第 ${state.round}/${state.maxRounds} 輪 · 下半回合 (2/2)</span>
               <h4>輪到【${state.sides[nextSide].label}】開始回合！</h4>
             </header>
             <div class="aos-card-body">
-              <p class="aos-rule-hint">已自動重置本桌 ${state.sides[nextSide].label} 所有單位行動標記，並已記錄回合初目標點控制狀態。</p>
+              <p class="aos-rule-hint" style="margin:0;">已自動重置本桌 ${state.sides[nextSide].label} 所有單位行動標記，進入【英雄階段】，並已記錄回合初目標點控制狀態。</p>
+            </div>
+          </div>
+        `
+      });
+    } else if (state.round >= state.maxRounds) {
+      const atkVp = state.sides.attacker.vp;
+      const defVp = state.sides.defender.vp;
+      const winner =
+        atkVp > defVp
+          ? `🏆 【${state.sides.attacker.label}】獲勝！`
+          : defVp > atkVp
+            ? `🏆 【${state.sides.defender.label}】獲勝！`
+            : "⚔️ 雙方平手 Draw！";
+      await postTableChatMessage(tid, {
+        content: `
+          <div class="aos-chat-card">
+            <header class="aos-card-header phase-gold">
+              <span class="phase-tag">先鋒軍第 ${state.maxRounds} 輪結束 · 本桌戰局終結 Battle Complete</span>
+              <h4>${winner}</h4>
+            </header>
+            <div class="aos-card-body">
+              <p class="aos-highlight-stat">${state.sides.attacker.label}：<strong>${atkVp} VP</strong> vs ${state.sides.defender.label}：<strong>${defVp} VP</strong></p>
             </div>
           </div>
         `
       });
     } else {
-      if (state.round >= state.maxRounds) {
-        const atkVp = state.sides.attacker.vp;
-        const defVp = state.sides.defender.vp;
-        const winner =
-          atkVp > defVp
-            ? `🏆 【${state.sides.attacker.label}】獲勝！`
-            : defVp > atkVp
-              ? `🏆 【${state.sides.defender.label}】獲勝！`
-              : "⚔️ 雙方平手 Draw！";
-        await postTableChatMessage(tid, {
-          content: `
-            <div class="aos-chat-card">
-              <header class="aos-card-header phase-gold">
-                <span class="phase-tag">先鋒軍第 4 輪結束 · 本桌戰局終結 Battle Complete</span>
-                <h4>${winner}</h4>
-              </header>
-              <div class="aos-card-body">
-                <p class="aos-highlight-stat">${state.sides.attacker.label}：<strong>${atkVp} VP</strong> vs ${state.sides.defender.label}：<strong>${defVp} VP</strong></p>
-              </div>
-            </div>
-          `
-        });
-      } else {
-        await BattleTrackerApp.#advanceToNextRound(tid);
-      }
+      await BattleTrackerApp.advanceToNextRound(tid, { autoSetup: true });
     }
   }
 
-  static async #onStartNewRound() {
-    await BattleTrackerApp.#advanceToNextRound(this.getActiveTableId());
+  /**
+   * One-click Start-of-Round automation:
+   * 1. Recalculate Underdog from VP
+   * 2. Roll Priority (1D6 vs 1D6, tie breaks to prior first-turn side)
+   * 3. Detect Seizing the Initiative no-draw penalty (exempt if Underdog trailing >= 5 VP)
+   * 4. Draw this round's Realm Twist card (no duplicate)
+   * 5. Draw Battle Tactic cards up to 3 for both sides (skipping locked side)
+   * 6. Post a single rich Start-of-Round card to this Table's isolated chat tab!
+   */
+  static async runStartOfRoundSequence(tableId = null, { forceRoll = true, forceDrawTwist = true, forceDrawTactics = true } = {}) {
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const state = BattleTrackerApp.getState(tid);
+
+    let atkRoll = null;
+    let defRoll = null;
+    let winnerSide = state.firstTurnSide || "attacker";
+    let tieNote = "";
+
+    if (forceRoll) {
+      atkRoll = await new foundry.dice.Roll("1d6").evaluate();
+      defRoll = await new foundry.dice.Roll("1d6").evaluate();
+      if (atkRoll.total > defRoll.total) {
+        winnerSide = "attacker";
+      } else if (defRoll.total > atkRoll.total) {
+        winnerSide = "defender";
+      } else {
+        winnerSide = state.firstTurnSide || "attacker";
+        tieNote = `（點數平手，依規則由【${state.sides[winnerSide].label}】保有先手權！）`;
+      }
+    }
+
+    // Determine Underdog & Seizing the Initiative
+    const atkVp = state.sides.attacker.vp;
+    const defVp = state.sides.defender.vp;
+    let underdog = "none";
+    if (atkVp < defVp) underdog = "attacker";
+    else if (defVp < atkVp) underdog = "defender";
+
+    let seizedSide = null;
+    let noDrawSide = null;
+    let seizedNote = "";
+    if (state.round >= 2 && state.lastRoundSecondSide === winnerSide) {
+      seizedSide = winnerSide;
+      const opp = winnerSide === "attacker" ? "defender" : "attacker";
+      const deficit = state.sides[opp].vp - state.sides[winnerSide].vp;
+      if (underdog === winnerSide && deficit >= 5) {
+        noDrawSide = null;
+        seizedNote = `💡 奪取先手雙回合，但因身為劣勢方落後 <strong>${deficit} VP (≥5)</strong>，<strong>豁免禁抽牌懲罰</strong>！`;
+      } else {
+        noDrawSide = winnerSide;
+        seizedNote = `⚠️ 觸發奪取先手（雙回合）：<strong>${state.sides[winnerSide].label}</strong> 本輪<strong>不可抽戰術卡</strong>！`;
+      }
+    }
+
+    // Pick Twist Card if needed
+    const twistDecks = DataPackManager.getActiveTwistDecks();
+    const bp = DataPackManager.getActiveBattlepack(state.battlepackId);
+    const realmDef =
+      (bp.realms || []).find((r) => r.id === state.realm) || {
+        label: state.realm,
+        theme: "orange"
+      };
+    const twistDeck = twistDecks[state.realm] ?? twistDecks.aqshy ?? [];
+    let pickedTwist = state.activeTwist;
+    let usedTwistIds = [...(state.usedTwistIds || [])];
+    if (forceDrawTwist && twistDeck.length > 0) {
+      let avail = twistDeck.filter((c) => !usedTwistIds.includes(c.id));
+      if (avail.length === 0) {
+        avail = twistDeck;
+        usedTwistIds = [];
+      }
+      pickedTwist = avail[Math.floor(Math.random() * avail.length)];
+      usedTwistIds.push(pickedTwist.id);
+    }
+
+    const drawnCounts = { attacker: 0, defender: 0 };
+    const snap = captureSceneObjectivesSnapshot(tid);
+
+    await BattleTrackerApp.updateState((s) => {
+      s.underdog = underdog;
+      s.firstTurnSide = winnerSide;
+      s.activeSide = winnerSide;
+      s.turnInRound = 1;
+      s.phaseIndex = 0;
+      s.seizedInitiativeSide = seizedSide;
+      s.noDrawSideThisRound = noDrawSide;
+      s.turnStartObjectives = snap;
+      if (pickedTwist) {
+        s.activeTwist = pickedTwist;
+        s.usedTwistIds = usedTwistIds;
+      }
+
+      if (forceDrawTactics) {
+        for (const sideKey of ["attacker", "defender"]) {
+          if (noDrawSide === sideKey) continue;
+          const p = s.sides[sideKey];
+          const shuffled = shuffleArray(p.deck || []);
+          while (p.hand.length < 3 && shuffled.length > 0) {
+            p.hand.push(shuffled.pop());
+            drawnCounts[sideKey]++;
+          }
+          p.deck = shuffled;
+        }
+      }
+    }, tid);
+
+    const updated = BattleTrackerApp.getState(tid);
+    const underdogLabel =
+      underdog === "none"
+        ? "雙方 VP 平手（無劣勢方）"
+        : `${updated.sides[underdog].label}（落後 ${Math.abs(atkVp - defVp)} VP）`;
+
+    const diceHtml =
+      atkRoll && defRoll
+        ? `<p style="margin:0 0 6px;"><strong>先攻擲骰：</strong>${updated.sides.attacker.label} <span class="die-pip hit">${atkRoll.total}</span> vs ${updated.sides.defender.label} <span class="die-pip hit">${defRoll.total}</span> ➔ <strong>${updated.sides[winnerSide].label} 先手</strong></p>${tieNote ? `<p class="aos-rule-hint" style="margin:0 0 4px;">${tieNote}</p>` : ""}`
+        : "";
+
+    const drawSummary = `🔵 進攻方抽 <b>${drawnCounts.attacker}</b> 張（手牌 ${updated.sides.attacker.hand.length}/3）｜ 🔴 防守方抽 <b>${drawnCounts.defender}</b> 張（手牌 ${updated.sides.defender.hand.length}/3）`;
+
+    await postTableChatMessage(tid, {
+      rolls: atkRoll && defRoll ? [atkRoll, defRoll] : [],
+      content: `
+        <div class="aos-chat-card">
+          <header class="aos-card-header phase-gold">
+            <span class="phase-tag">第 ${updated.round} / ${updated.maxRounds} 戰鬥輪次開始 · 擲骰 ＆ 抽牌完成</span>
+            <h4><i class="fa-solid fa-dice"></i> ${updated.sides[winnerSide].label} 先手開始【英雄階段】！</h4>
+          </header>
+          <div class="aos-card-body">
+            ${diceHtml}
+            <p style="margin:0 0 5px;"><strong>劣勢方 (Underdog)：</strong>${underdogLabel}</p>
+            ${seizedNote ? `<p class="aos-damage-alert" style="margin:4px 0;font-size:12px;">${seizedNote}</p>` : ""}
+            ${
+              pickedTwist
+                ? `<div class="active-twist-box" style="margin:6px 0;"><strong>🌀 本輪轉折卡（${realmDef.label}）：${pickedTwist.name}</strong><p>${pickedTwist.summary}</p></div>`
+                : ""
+            }
+            <p class="aos-highlight-stat" style="margin:6px 0 0;font-size:12px;"><strong>🃏 戰術卡抽牌：</strong>${drawSummary}</p>
+          </div>
+        </div>
+      `
+    });
+
+    globalThis.ui?.notifications?.info(
+      `第 ${updated.round} 輪開局完成：${updated.sides[winnerSide].label} 先手 ｜ 抽轉折卡與雙方戰術手牌！`
+    );
+    return updated;
   }
 
-  static async #advanceToNextRound(tableId) {
+  static async advanceToNextRound(tableId, { autoSetup = false } = {}) {
     const tid = tableId || TableManager.getUserTableId();
-    let newRoundNum = 1;
-    let underdogText = "";
+    const prev = BattleTrackerApp.getState(tid);
     const snap = captureSceneObjectivesSnapshot(tid);
 
     await BattleTrackerApp.updateState((s) => {
@@ -642,9 +781,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       s.lastRoundSecondSide = prevFirst === "attacker" ? "defender" : "attacker";
       s.seizedInitiativeSide = null;
       s.noDrawSideThisRound = null;
-
       s.round = Math.min(s.maxRounds, s.round + 1);
-      newRoundNum = s.round;
       s.turnInRound = 1;
       s.phaseIndex = 0;
       s.activeTwist = null;
@@ -653,33 +790,63 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (s.sides.attacker.vp < s.sides.defender.vp) s.underdog = "attacker";
       else if (s.sides.defender.vp < s.sides.attacker.vp) s.underdog = "defender";
       else s.underdog = "none";
-
-      underdogText =
-        s.underdog === "none"
-          ? "雙方 VP 平手（無劣勢方）"
-          : `${s.sides[s.underdog].label}（落後 ${Math.abs(s.sides.attacker.vp - s.sides.defender.vp)} VP）`;
     }, tid);
 
     await BattleTrackerApp.resetUnitsForSide("all", { tableId: tid, resetRoundAbilities: true });
+
+    if (autoSetup && prev.round < prev.maxRounds) {
+      return BattleTrackerApp.runStartOfRoundSequence(tid);
+    }
+
+    const updated = BattleTrackerApp.getState(tid);
+    const underdogText =
+      updated.underdog === "none"
+        ? "雙方 VP 平手（無劣勢方）"
+        : `${updated.sides[updated.underdog].label}（落後 ${Math.abs(updated.sides.attacker.vp - updated.sides.defender.vp)} VP）`;
 
     await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-dark">
             <span class="phase-tag">新戰鬥輪次開始 Start of Battle Round</span>
-            <h4>進入第 ${newRoundNum} / 4 戰鬥輪次！</h4>
+            <h4>進入第 ${updated.round} / ${updated.maxRounds} 戰鬥輪次！</h4>
           </header>
           <div class="aos-card-body">
-            <ol style="margin:0;padding-left:18px;font-size:13px;">
-              <li>請點擊<strong>「先攻擲骰 Priority Roll」</strong>決定本輪先手（若上一輪後手方搶下雙回合且未落後 ≥5 VP，本輪將不可抽戰術卡！）。</li>
-              <li>本輪<strong>劣勢方 (Underdog)</strong>：<strong>${underdogText}</strong></li>
-              <li>請點擊<strong>「抽取本輪轉折卡」</strong>揭示本輪環境規則。</li>
-              <li>雙方先公開棄掉不想要的戰術手牌，再點<strong>「抽牌補滿至 3 張」</strong>。</li>
-            </ol>
+            <p style="margin:0 0 6px;">本輪<strong>劣勢方 (Underdog)</strong>：<strong>${underdogText}</strong></p>
+            <p class="aos-rule-hint" style="margin:0;">點擊上方或戰局面板的<strong>「🎲 開輪擲骰抽牌」</strong>即可一鍵完成先攻擲骰、抽轉折卡與雙方戰術手牌補滿 3 張！</p>
           </div>
         </div>
       `
     });
+    return updated;
+  }
+
+  static async #onSetPhase(event, target) {
+    await BattleTrackerApp.setPhase(Number(target.dataset.index || 0), this.getActiveTableId());
+  }
+
+  static async #onPrevPhase() {
+    await BattleTrackerApp.prevPhase(this.getActiveTableId());
+  }
+
+  static async #onNextPhase() {
+    await BattleTrackerApp.nextPhase(this.getActiveTableId());
+  }
+
+  static async #onSwitchActiveSide(event, target) {
+    await BattleTrackerApp.switchActiveSide(target.dataset.side, this.getActiveTableId());
+  }
+
+  static async #onEndTurn() {
+    await BattleTrackerApp.endTurn(this.getActiveTableId());
+  }
+
+  static async #onStartNewRound() {
+    await BattleTrackerApp.advanceToNextRound(this.getActiveTableId(), { autoSetup: true });
+  }
+
+  static async #onStartRoundSequence() {
+    await BattleTrackerApp.runStartOfRoundSequence(this.getActiveTableId());
   }
 
   static async #onRollPriority() {

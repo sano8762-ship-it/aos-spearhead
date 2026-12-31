@@ -23,6 +23,7 @@ import {
   TableManager,
   TableManagerApp
 } from "./apps/table-manager.mjs";
+import { RoundPhaseHud } from "./apps/round-hud.mjs";
 import { TabbedChatManager } from "./chat/chat-tabs.mjs";
 
 /**
@@ -183,6 +184,7 @@ Hooks.once("init", () => {
   TokenAuras.registerHooks();
   TokenMoveLimiter.registerHooks();
   TabbedChatManager.registerHooks();
+  RoundPhaseHud.registerHooks();
 
   // Notify companion modules that the API is ready for registration
   Hooks.callAll("aosSpearheadInit", game.aosSpearhead);
@@ -218,6 +220,19 @@ Hooks.on("getSceneControlButtons", (controls) => {
     visible: true,
     onChange: () => {
       BattleTrackerApp.open();
+    }
+  };
+
+  tokenTools.aosToggleRoundHud = {
+    name: "aosToggleRoundHud",
+    title: "顯示／隱藏頂部輪次與階段列 (Round & Phase HUD)",
+    icon: "fa-solid fa-timeline",
+    order: nextOrder++,
+    toggle: true,
+    active: !RoundPhaseHud.hidden,
+    visible: true,
+    onChange: () => {
+      RoundPhaseHud.toggleVisibility();
     }
   };
 
