@@ -502,30 +502,48 @@ export class TokenMoveLimiter {
   }
 
   /**
-   * Compute spent movement budget up to `current` anchor when multi-waypoint dragging is used in FVTT v14.
+   * Compute spent movement budget and the effective leg anchor for multi-waypoint dragging in FVTT v14.
+   *
+   * CRITICAL: In FVTT v14, `_getDragWaypointPosition(current, changes, options)` may pass the
+   * previously clamped destination as `current` on subsequent mouse-move frames of a single drag.
+   * We MUST NOT treat that clamped point as "spent" distance, or the remaining budget collapses to 0
+   * and locks the token so the player can never drag it back toward the origin!
+   * Only explicitly committed prior waypoints (strictly before the active dragging leg) consume budget.
    */
-  static computeSpentBudgetToAnchor(token, originX, originY, anchorX, anchorY) {
-    if (Math.abs(anchorX - originX) < 0.5 && Math.abs(anchorY - originY) < 0.5) {
-      return 0;
-    }
+  static resolveDragLegAnchor(token, originX, originY, currentX, currentY) {
     const uid = globalThis.game?.user?.id;
     const planned = uid ? token._plannedMovement?.[uid] : null;
     const historyWaypoints = planned?.waypoints || planned?.pending?.waypoints;
-    if (Array.isArray(historyWaypoints) && historyWaypoints.length > 0) {
-      let spent = 0;
+
+    if (Array.isArray(historyWaypoints) && historyWaypoints.length >= 2) {
+      // Only waypoints marked `explicit` (user-pinned via Shift/Right-Click) or strictly before the
+      // last non-explicit active tail count as confirmed spent legs.
+      const lastIdx = historyWaypoints.length - 1;
+      let spentPx = 0;
       let px = originX;
       let py = originY;
-      for (const wp of historyWaypoints) {
+      for (let i = 0; i < lastIdx; i++) {
+        const wp = historyWaypoints[i];
         if (wp.x === undefined || wp.y === undefined) continue;
-        spent += Math.hypot(wp.x - px, wp.y - py);
+        if (wp.explicit === false) continue;
+        if (Math.hypot(wp.x - originX, wp.y - originY) < 1) continue;
+        spentPx += Math.hypot(wp.x - px, wp.y - py);
         px = wp.x;
         py = wp.y;
-        if (Math.abs(px - anchorX) < 1 && Math.abs(py - anchorY) < 1) {
-          return spent;
-        }
       }
+      return { anchorX: px, anchorY: py, spentPx };
     }
-    return Math.hypot(anchorX - originX, anchorY - originY);
+
+    // Standard single-segment drag: always measure from the drag origin so the player can
+    // smoothly pull the token back inside its Move circle (all the way to 0.00") at any time!
+    return { anchorX: originX, anchorY: originY, spentPx: 0 };
+  }
+
+  /**
+   * Backwards-compatible wrapper used by existing checks.
+   */
+  static computeSpentBudgetToAnchor(token, originX, originY, anchorX, anchorY) {
+    return TokenMoveLimiter.resolveDragLegAnchor(token, originX, originY, anchorX, anchorY).spentPx;
   }
 
   /**
@@ -542,22 +560,22 @@ export class TokenMoveLimiter {
 
     const originX = dragState?.originX ?? token.document.x;
     const originY = dragState?.originY ?? token.document.y;
-    const anchorX = current?.x ?? originX;
-    const anchorY = current?.y ?? originY;
-    const rawX = pos.x ?? anchorX;
-    const rawY = pos.y ?? anchorY;
+    const currentX = current?.x ?? originX;
+    const currentY = current?.y ?? originY;
+    const rawX = pos.x ?? currentX;
+    const rawY = pos.y ?? currentY;
 
     const allowance = getUnitMoveAllowance(token.actor);
     const ppi = getPixelsPerInch(token.document.parent);
     const refInches = Number.isFinite(allowance.maxInches) ? allowance.maxInches : allowance.baseMove;
     const maxMovePx = refInches * ppi;
 
-    const spentPx = TokenMoveLimiter.computeSpentBudgetToAnchor(
+    const { anchorX, anchorY, spentPx } = TokenMoveLimiter.resolveDragLegAnchor(
       token,
       originX,
       originY,
-      anchorX,
-      anchorY
+      currentX,
+      currentY
     );
     const remPx = Math.max(0, maxMovePx - spentPx);
 
