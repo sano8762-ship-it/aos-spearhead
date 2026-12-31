@@ -16,9 +16,101 @@ export const SPEARHEAD_OBJECTIVES_LAYOUT = [
 ];
 
 /**
- * One-click 30" × 22.4" Gridless Scene Generator supporting multi-season Battlepacks, Dais Objective Labels & Multi-Table Binding.
+ * Swappable 30" × 22.4" Battlefield Board / Battlemat Presets (100% original copyright-clean WebP textures).
+ */
+export const BATTLEMAT_BOARDS = [
+  {
+    id: "ash",
+    label: "🔥 烈焰熔岩荒原 (Ash & Ember)",
+    src: `systems/${SYSTEM_ID}/assets/maps/board-ash-wastes.webp`,
+    bgColor: "#1f1210"
+  },
+  {
+    id: "jade",
+    label: "🌿 碧玉苔原古道 (Jade Highlands)",
+    src: `systems/${SYSTEM_ID}/assets/maps/board-jade-ruins.webp`,
+    bgColor: "#142218"
+  },
+  {
+    id: "sand",
+    label: "🏜️ 黃沙古墓盆地 (Sand & Bone)",
+    src: `systems/${SYSTEM_ID}/assets/maps/board-sand-dunes.webp`,
+    bgColor: "#2d2316"
+  },
+  {
+    id: "frost",
+    label: "❄️ 寒霜碎石凍土 (Frozen Slate)",
+    src: `systems/${SYSTEM_ID}/assets/maps/board-frost-stone.webp`,
+    bgColor: "#18212b"
+  },
+  {
+    id: "svg-auto",
+    label: "📐 極簡戰術線框圖 (SVG 部署分區)",
+    src: null,
+    bgColor: "#1d1a16"
+  }
+];
+
+/**
+ * Resolve default scenic board preset ID for a given battlepack/realm.
+ */
+export function getDefaultBoardIdForRealm(realmId = "aqshy", mapTheme = "") {
+  const r = String(realmId || "").toLowerCase();
+  const t = String(mapTheme || "").toLowerCase();
+  if (r.includes("ossia") || r.includes("sand") || r.includes("bone") || r.includes("shyish")) {
+    return "sand";
+  }
+  if (t === "ghyran" || r.includes("ghyran") || r.includes("jade") || r.includes("dolorum")) {
+    return "jade";
+  }
+  if (r.includes("frost") || r.includes("ice")) return "frost";
+  return "ash";
+}
+
+/**
+ * One-click 30" × 22.4" Gridless Scene Generator supporting multi-season Battlepacks, Dais Objective Labels, Swappable Battlemat Boards & Multi-Table Binding.
  */
 export class BattlefieldGenerator {
+  static resolveBoardSrc(boardId, mapVisualRealm = "aqshy", deployment = "horizontal") {
+    const preset = BATTLEMAT_BOARDS.find((b) => b.id === boardId);
+    if (preset && preset.src) {
+      return { src: preset.src, bgColor: preset.bgColor, label: preset.label };
+    }
+    return {
+      src: `systems/${SYSTEM_ID}/assets/maps/${mapVisualRealm}-${deployment}.svg`,
+      bgColor: mapVisualRealm === "ghyran" ? "#14261c" : "#261512",
+      label: "極簡戰術線框圖"
+    };
+  }
+
+  /**
+   * Live-swap the currently viewed Scene's background battlemat board in one click (no tokens moved/deleted).
+   */
+  static async switchCurrentSceneBoard(boardId, { scene = null } = {}) {
+    if (!globalThis.game?.user?.isGM) {
+      globalThis.ui?.notifications?.warn?.("僅限 GM 可更換戰場底板！");
+      return false;
+    }
+    const targetScene = scene || globalThis.canvas?.scene;
+    if (!targetScene) {
+      globalThis.ui?.notifications?.warn?.("請先開啟一張戰場場景！");
+      return false;
+    }
+    const preset = BATTLEMAT_BOARDS.find((b) => b.id === boardId);
+    const resolved =
+      preset && preset.src
+        ? { src: preset.src, bgColor: preset.bgColor, label: preset.label }
+        : BattlefieldGenerator.resolveBoardSrc("svg-auto", "aqshy", "horizontal");
+
+    await targetScene.update({
+      "background.src": resolved.src,
+      backgroundColor: resolved.bgColor
+    });
+    globalThis.ui?.notifications?.info?.(`已切換本場戰場底板為【${resolved.label}】！`);
+    globalThis.Hooks?.callAll?.("aosBattleStateChanged");
+    return true;
+  }
+
   static async promptCreateScene({ defaultTableId = null } = {}) {
     if (!game.user.isGM) {
       ui.notifications.warn("僅限 GM 可建立新戰場場景！");
@@ -39,6 +131,12 @@ export class BattlefieldGenerator {
     const optionsHtml = realmOptions
       .map((o) => `<option value="${foundry.utils.escapeHTML(o.value)}">${foundry.utils.escapeHTML(o.label)}</option>`)
       .join("");
+
+    const boardOptionsHtml =
+      `<option value="auto">自動依界域搭配高畫質底板（推薦）</option>` +
+      BATTLEMAT_BOARDS.map(
+        (b) => `<option value="${foundry.utils.escapeHTML(b.id)}">${foundry.utils.escapeHTML(b.label)}</option>`
+      ).join("");
 
     const activeTid = defaultTableId || TableManager.getUserTableId();
     const tables = TableManager.getTablesList();
@@ -76,6 +174,12 @@ export class BattlefieldGenerator {
             </select>
           </div>
           <div class="form-group">
+            <label>選擇戰場底板風格 Battlemat Board（建好後仍可在頂部隨時切換！）</label>
+            <select name="boardId">
+              ${boardOptionsHtml}
+            </select>
+          </div>
+          <div class="form-group">
             <label>選擇部署地圖 Deployment Map（由防守方選擇）</label>
             <select name="deployment">
               <option value="horizontal">水平部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
@@ -102,6 +206,7 @@ export class BattlefieldGenerator {
               sceneName: f.sceneName.value.trim() || "Spearhead Battlefield",
               battlepackId,
               realm,
+              boardId: f.boardId.value || "auto",
               deployment: f.deployment.value,
               spawnTerrain: f.spawnTerrain.checked
             });
@@ -120,6 +225,7 @@ export class BattlefieldGenerator {
     sceneName = "先鋒軍戰場 Spearhead",
     battlepackId = null,
     realm = "aqshy",
+    boardId = "auto",
     deployment = "horizontal",
     spawnTerrain = true
   } = {}) {
@@ -132,10 +238,20 @@ export class BattlefieldGenerator {
         ? "ghyran"
         : "aqshy";
 
+    const effectiveBoardId =
+      !boardId || boardId === "auto"
+        ? getDefaultBoardIdForRealm(realm, realmDef.mapTheme)
+        : boardId;
+    const boardSpec = BattlefieldGenerator.resolveBoardSrc(
+      effectiveBoardId,
+      mapVisualRealm,
+      deployment
+    );
+
     const ppi = SPEARHEAD_BOARD.pixelsPerInch; // 100 px = 1"
     const widthPx = Math.round(SPEARHEAD_BOARD.widthInches * ppi); // 3000
     const heightPx = Math.round(SPEARHEAD_BOARD.heightInches * ppi); // 2240
-    const mapPath = `systems/${SYSTEM_ID}/assets/maps/${mapVisualRealm}-${deployment}.svg`;
+    const mapPath = boardSpec.src;
 
     let utilFolder = game.folders.find(
       (f) => f.type === "Actor" && f.name === "先鋒軍戰場物件 (Objectives & Terrain)"
@@ -267,7 +383,7 @@ export class BattlefieldGenerator {
       width: widthPx,
       height: heightPx,
       padding: 0.05,
-      backgroundColor: mapVisualRealm === "ghyran" ? "#14261c" : "#261512",
+      backgroundColor: boardSpec.bgColor,
       background: {
         src: mapPath
       },

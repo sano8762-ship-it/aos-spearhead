@@ -1788,4 +1788,18 @@
   border-color: rgba(255, 255, 255, 0.2);
 }
 
+.aos-hud-board-select {
+  height: 24px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fde68a;
+  background: #2f281f;
+  border: 1px solid #a68132;
+  border-radius: 5px;
+  cursor: pointer;
+  max-width: 128px;
+}
+
+
 

@@ -399,6 +399,19 @@ Hooks.once("ready", async () => {
       if (updates.length) {
         await scene.updateEmbeddedDocuments("Token", updates);
       }
+
+      // Auto-upgrade legacy flat SVG map backgrounds to scenic WebP battlemat boards
+      const bgSrc = scene.background?.src || "";
+      if (bgSrc.endsWith(".svg") && bgSrc.includes(`systems/${SYSTEM_ID}/assets/maps/`)) {
+        const isJade = bgSrc.includes("ghyran");
+        const nextBg = isJade
+          ? `systems/${SYSTEM_ID}/assets/maps/board-jade-ruins.webp`
+          : `systems/${SYSTEM_ID}/assets/maps/board-ash-wastes.webp`;
+        await scene.update({
+          "background.src": nextBg,
+          backgroundColor: isJade ? "#142218" : "#1f1210"
+        });
+      }
     }
   }
 

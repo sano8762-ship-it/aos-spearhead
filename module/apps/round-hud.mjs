@@ -1,4 +1,5 @@
 import { SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
+import { BATTLEMAT_BOARDS, BattlefieldGenerator } from "./battlefield-generator.mjs";
 import { BattleTrackerApp } from "./battle-tracker.mjs";
 import { TableManager } from "./table-manager.mjs";
 
@@ -8,8 +9,9 @@ const HUD_ID = "aos-spearhead-round-hud";
  * Persistent top-center canvas HUD bar displaying the viewer's active Table's:
  * - Battle Round (`第 X/4 輪`) & Turn (`回合 1/2`)
  * - Active Side & live VP scoreboard (clickable to switch turn)
- * - Interactive 7-Phase Stepper (`英雄 → 移動 → 射擊 → 衝鋒 → 近戰 → 回合末 → 計分`)
+ * - Interactive 7-Phase Stepper (`回合開始 → 英雄 → 移動 → 射擊 → 衝鋒 → 近戰 → 回合結束`)
  * - One-click Start-of-Round Roll & Card Draw (`🎲 開輪擲骰抽牌`)
+ * - Live GM Battlemat Board switcher (`烈焰荒原 / 碧玉苔原 / 黃沙古墓 / 寒霜凍土 / 線框圖`)
  * - Quick Prev / Next Phase, End Turn, Expand Tracker, and Collapse/Expand toggle
  */
 export class RoundPhaseHud {
@@ -68,7 +70,7 @@ export class RoundPhaseHud {
       return `
         <div class="aos-hud-bar is-collapsed">
           <span class="aos-hud-table">${esc(tableLabel)}</span>
-          <span class="aos-hud-round">第 <strong>${state.round}/${state.maxRounds}</strong> 輪 · R${state.turnInRound}</span>
+          <span class="aos-hud-round">第 <strong>${state.round}/${state.maxRounds}</strong> 輪 · T${state.turnInRound}</span>
           <span class="aos-hud-phase-pill" style="background:${currentPhase.color};">${esc(currentPhase.short)}</span>
           <button type="button" class="aos-hud-btn gold" data-aos-hud="startRound" title="一鍵執行本輪開始：先攻擲骰 + 抽轉折卡 + 雙方補滿 3 張戰術卡">
             <i class="fa-solid fa-dice"></i> 開輪
@@ -98,6 +100,17 @@ export class RoundPhaseHud {
       `;
     }).join("");
 
+    const curBg = globalThis.canvas?.scene?.background?.src || "";
+    const isGM = Boolean(globalThis.game?.user?.isGM);
+    const boardSwitcherHtml = isGM
+      ? `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（不影響棋子位置）">${BATTLEMAT_BOARDS.map((b) => {
+          const sel =
+            (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
+          const shortLbl = b.label.split(" (")[0];
+          return `<option value="${esc(b.id)}" ${sel}>${esc(shortLbl)}</option>`;
+        }).join("")}</select>`
+      : "";
+
     const twistBanner = twistName
       ? `<div class="aos-hud-twist" title="${esc(twistSummary)}"><i class="fa-solid fa-hurricane"></i> <strong>轉折：</strong>${esc(twistName)}</div>`
       : `<div class="aos-hud-twist is-empty"><i class="fa-solid fa-circle-info"></i> 尚未抽轉折卡 — 點右側「開輪擲骰抽牌」一鍵開局</div>`;
@@ -126,6 +139,7 @@ export class RoundPhaseHud {
         </div>
 
         <div class="aos-hud-actions">
+          ${boardSwitcherHtml}
           <button type="button" class="aos-hud-btn gold" data-aos-hud="startRound" title="一鍵執行每輪開始：先攻擲骰 (1D6 vs 1D6) + 判定劣勢方 + 抽轉折卡 + 雙方戰術卡補滿 3 張">
             <i class="fa-solid fa-dice"></i> 開輪擲骰抽牌
           </button>
@@ -162,6 +176,10 @@ export class RoundPhaseHud {
     }
 
     el.innerHTML = RoundPhaseHud.buildHtml();
+
+    el.querySelector("[data-aos-hud-board]")?.addEventListener("change", async (ev) => {
+      await BattlefieldGenerator.switchCurrentSceneBoard(ev.target.value);
+    });
 
     el.querySelectorAll("[data-aos-hud]").forEach((btn) => {
       btn.addEventListener("click", async (ev) => {
