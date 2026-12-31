@@ -11,7 +11,7 @@
 ### 方法 A：使用 Manifest URL 一鍵安裝（推薦）
 於 Foundry VTT v14 後台 **Game Systems (遊戲系統) ➔ Install System**，在最下方 **Manifest URL** 貼上：
 ```text
-https://github.com/sano8762-ship-it/aos-spearhead/releases/latest/download/system.json
+https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.json
 ```
 點擊 **Install** 即可完成安裝，未來有新版亦可於後台一鍵 Check for Updates！
 

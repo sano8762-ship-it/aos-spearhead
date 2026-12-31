@@ -15,8 +15,8 @@
     }
   ],
   "url": "https://github.com/sano8762-ship-it/aos-spearhead",
-  "manifest": "https://github.com/sano8762-ship-it/aos-spearhead/releases/latest/download/system.json",
-  "download": "https://github.com/sano8762-ship-it/aos-spearhead/releases/download/v1.0.0/aos-spearhead.zip",
+  "manifest": "https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.json",
+  "download": "https://github.com/sano8762-ship-it/aos-spearhead/archive/refs/tags/v1.0.0.zip",
   "license": "LICENSE",
   "readme": "README.md",
   "esmodules": [
