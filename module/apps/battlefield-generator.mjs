@@ -150,6 +150,10 @@ export class BattlefieldGenerator {
 
     const objDiameterIn = Number((SPEARHEAD_BOARD.objectiveBaseMm / MM_PER_INCH).toFixed(3));
     const objRadiusPx = (objDiameterIn * ppi) / 2;
+    const objectiveTexture = `systems/${SYSTEM_ID}/assets/icons/objective-marker.webp`;
+    const terrainLargeTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-large.webp`;
+    const terrainSmallTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-small.webp`;
+    const terrainCryptTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-crypt.webp`;
 
     const objectiveTokensData = [];
     for (const spec of SPEARHEAD_OBJECTIVES_LAYOUT) {
@@ -162,7 +166,10 @@ export class BattlefieldGenerator {
           name: objName,
           type: "objective",
           folder: utilFolder.id,
-          img: `systems/${SYSTEM_ID}/assets/icons/objective.svg`,
+          img: objectiveTexture,
+          prototypeToken: {
+            texture: { src: objectiveTexture }
+          },
           system: {
             objectiveNumber: spec.num,
             realm: mapVisualRealm,
@@ -176,7 +183,7 @@ export class BattlefieldGenerator {
         name: objName,
         actorId: objActor.id,
         actorLink: false,
-        img: `systems/${SYSTEM_ID}/assets/icons/objective.svg`,
+        texture: { src: objectiveTexture },
         width: objDiameterIn,
         height: objDiameterIn,
         x: Math.round(spec.xIn * ppi - objRadiusPx),
@@ -189,10 +196,10 @@ export class BattlefieldGenerator {
 
     if (spawnTerrain) {
       const terrainSpecs = [
-        { name: "大型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.5, h: 3.5, xIn: 4.5, yIn: 3.0, cover: true, obscuring: true, unstable: true },
-        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 4.0, h: 2.2, xIn: 25.5, yIn: 3.0, cover: true, obscuring: false, unstable: true },
-        { name: "大型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.5, h: 3.5, xIn: 25.5, yIn: 19.4, cover: true, obscuring: true, unstable: true },
-        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 4.0, h: 2.2, xIn: 4.5, yIn: 19.4, cover: true, obscuring: false, unstable: true }
+        { name: "大型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.5, h: 3.5, xIn: 4.5, yIn: 3.0, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 4.0, h: 2.2, xIn: 25.5, yIn: 3.0, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+        { name: "大型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.5, h: 3.5, xIn: 25.5, yIn: 19.4, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 4.0, h: 2.2, xIn: 4.5, yIn: 19.4, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
       ];
 
       if (realm === "ossia") {
@@ -206,7 +213,8 @@ export class BattlefieldGenerator {
           yIn: 11.2,
           cover: true,
           obscuring: false,
-          unstable: true
+          unstable: true,
+          tex: terrainCryptTexture
         });
       }
 
@@ -217,7 +225,10 @@ export class BattlefieldGenerator {
             name: ts.name,
             type: "terrain",
             folder: utilFolder.id,
-            img: `systems/${SYSTEM_ID}/assets/icons/terrain.svg`,
+            img: ts.tex,
+            prototypeToken: {
+              texture: { src: ts.tex }
+            },
             system: {
               sizeCategory: ts.sizeCategory,
               ownerSide: ts.ownerSide,
@@ -233,7 +244,7 @@ export class BattlefieldGenerator {
           name: ts.name,
           actorId: tActor.id,
           actorLink: false,
-          img: `systems/${SYSTEM_ID}/assets/icons/terrain.svg`,
+          texture: { src: ts.tex },
           width: ts.w,
           height: ts.h,
           x: Math.round(ts.xIn * ppi - (ts.w * ppi) / 2),

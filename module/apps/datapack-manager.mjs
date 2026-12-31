@@ -37,8 +37,8 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     id: "aos-spearhead-datapack-manager",
     classes: ["aos-spearhead", "aos-datapack-manager"],
     position: {
-      width: 700,
-      height: 720
+      width: 800,
+      height: 740
     },
     window: {
       title: "資料包與軍團匯入管理器 (Data Pack & Force Importer)",

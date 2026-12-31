@@ -334,6 +334,57 @@ Hooks.once("ready", async () => {
   // Automatically ensure the Core Skirmish Rules & FVTT Operations Guide exists in Journal Entries
   if (game.user.isGM) {
     await RulesJournalManager.ensureCoreRulebook({ forceUpdate: false, openAfter: false });
+
+    // Upgrade any existing Objective / Terrain Actors & Tokens still showing default mystery-man or old SVG icons
+    const isLegacyTex = (src) =>
+      !src ||
+      src === "icons/svg/mystery-man.svg" ||
+      src.endsWith("/assets/icons/objective.svg") ||
+      src.endsWith("/assets/icons/terrain.svg");
+    const pickTerrainTex = (name = "", sizeCategory = "large") => {
+      if (String(name).includes("地穴") || String(name).toLowerCase().includes("crypt")) {
+        return `systems/${SYSTEM_ID}/assets/terrain/terrain-crypt.webp`;
+      }
+      return sizeCategory === "small"
+        ? `systems/${SYSTEM_ID}/assets/terrain/terrain-small.webp`
+        : `systems/${SYSTEM_ID}/assets/terrain/terrain-large.webp`;
+    };
+    const objTex = `systems/${SYSTEM_ID}/assets/icons/objective-marker.webp`;
+
+    for (const actor of game.actors ?? []) {
+      if (actor.type === "objective") {
+        const curImg = actor.img;
+        const curTok = actor.prototypeToken?.texture?.src;
+        if (isLegacyTex(curImg) || isLegacyTex(curTok)) {
+          await actor.update({ img: objTex, "prototypeToken.texture.src": objTex });
+        }
+      } else if (actor.type === "terrain") {
+        const targetTex = pickTerrainTex(actor.name, actor.system?.sizeCategory);
+        const curImg = actor.img;
+        const curTok = actor.prototypeToken?.texture?.src;
+        if (isLegacyTex(curImg) || isLegacyTex(curTok)) {
+          await actor.update({ img: targetTex, "prototypeToken.texture.src": targetTex });
+        }
+      }
+    }
+
+    for (const scene of game.scenes ?? []) {
+      const updates = [];
+      for (const tok of scene.tokens ?? []) {
+        const actor = tok.actor;
+        if (!actor || (actor.type !== "objective" && actor.type !== "terrain")) continue;
+        if (isLegacyTex(tok.texture?.src)) {
+          const targetTex =
+            actor.type === "objective"
+              ? objTex
+              : pickTerrainTex(tok.name || actor.name, actor.system?.sizeCategory);
+          updates.push({ _id: tok.id, "texture.src": targetTex });
+        }
+      }
+      if (updates.length) {
+        await scene.updateEmbeddedDocuments("Token", updates);
+      }
+    }
   }
 
   // Let any enabled companion content modules register their data packs & write expansion Journals

@@ -35,25 +35,45 @@ export class AosActor extends foundry.documents.Actor {
     } else if (this.type === "objective") {
       const baseMm = data.system?.baseMm ?? 40;
       const sizeIn = Number((baseMm / MM_PER_INCH).toFixed(3));
+      const objTex = `systems/${SYSTEM_ID}/assets/icons/objective-marker.webp`;
+      const curTokSrc = data.prototypeToken?.texture?.src;
       Object.assign(prototypeToken, {
         width: sizeIn,
         height: sizeIn,
         actorLink: false,
         lockRotation: true,
+        texture: {
+          src: !curTokSrc || curTokSrc === "icons/svg/mystery-man.svg" ? objTex : curTokSrc
+        },
         displayName: CONST.TOKEN_DISPLAY_MODES.ALWAYS,
         displayBars: CONST.TOKEN_DISPLAY_MODES.NONE,
         disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL
       });
+      if (!data.img || data.img === "icons/svg/mystery-man.svg") {
+        this.updateSource({ img: objTex });
+      }
     } else if (this.type === "terrain") {
+      const sizeCat = data.system?.sizeCategory ?? "large";
+      const terrainTex =
+        sizeCat === "small"
+          ? `systems/${SYSTEM_ID}/assets/terrain/terrain-small.webp`
+          : `systems/${SYSTEM_ID}/assets/terrain/terrain-large.webp`;
+      const curTokSrc = data.prototypeToken?.texture?.src;
       Object.assign(prototypeToken, {
         width: data.system?.widthInches ?? 6,
         height: data.system?.heightInches ?? 3.5,
         actorLink: false,
         lockRotation: false,
+        texture: {
+          src: !curTokSrc || curTokSrc === "icons/svg/mystery-man.svg" ? terrainTex : curTokSrc
+        },
         displayName: CONST.TOKEN_DISPLAY_MODES.HOVER,
         displayBars: CONST.TOKEN_DISPLAY_MODES.NONE,
         disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL
       });
+      if (!data.img || data.img === "icons/svg/mystery-man.svg") {
+        this.updateSource({ img: terrainTex });
+      }
     }
 
     this.updateSource({ prototypeToken });

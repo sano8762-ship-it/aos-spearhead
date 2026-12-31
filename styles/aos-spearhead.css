@@ -1476,3 +1476,136 @@
   color: #d1fae5;
   border: 1px solid #10b981;
 }
+
+/* ---------------- Data Pack & Force Importer Layout Fix ---------------- */
+.aos-datapack-manager .aos-tracker-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aos-datapack-manager .aos-tracker-top {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.aos-datapack-manager .aos-pack-title-block {
+  flex: 1 1 280px;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.aos-datapack-manager .tracker-top-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.aos-datapack-manager .aos-sm-btn,
+.aos-datapack-manager .aos-primary-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.aos-pack-filter-bar {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  background: #e7decb;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  border-bottom: 1px solid #c6b89b;
+}
+
+.aos-pack-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aos-pack-list > .aos-section-card,
+.aos-pack-card {
+  flex: 0 0 auto;
+  overflow: visible;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  align-items: flex-start;
+  cursor: pointer;
+  line-height: 1.45;
+  height: auto;
+  min-height: fit-content;
+}
+
+.aos-pack-card:hover {
+  background: #fffdf6;
+  border-color: #b59759;
+}
+
+.aos-pack-card-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.aos-pack-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aos-pack-card-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1e1b18;
+  line-height: 1.35;
+}
+
+.aos-pack-card-meta {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.aos-pack-card-trait {
+  font-size: 12px;
+  color: #5b461b;
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.aos-pack-card-units {
+  font-size: 11.5px;
+  color: #57534e;
+  margin-top: 3px;
+  line-height: 1.4;
+}
+
+.aos-pack-footer {
+  flex: 0 0 auto;
+  padding: 9px 12px;
+  background: #26221d;
+  color: #f5efe0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid #9b7a2f;
+}
+
+.aos-pack-footer select {
+  height: 30px;
+  max-width: 220px;
+}
+
