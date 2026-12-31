@@ -346,6 +346,187 @@ export class TableManager {
       isRollOrSkill
     };
   }
+
+  /**
+   * Rename a table and automatically sync its linked Scene navigation badge.
+   */
+  static async renameTable(tableId, rawName) {
+    const newName = String(rawName || "").trim();
+    if (!tableId || !newName) return false;
+    let sceneIdToSync = "";
+
+    await TableManager.updateConfig((cfg) => {
+      if (!cfg.tables[tableId]) return;
+      cfg.tables[tableId].name = newName;
+      sceneIdToSync = cfg.tables[tableId].sceneId || "";
+    });
+
+    if (sceneIdToSync && globalThis.game?.scenes?.get) {
+      const sc = game.scenes.get(sceneIdToSync);
+      if (sc && game.user?.isGM) {
+        const cleanBase = String(sc.name || "").replace(/^\[.*?\]\s*/, "");
+        await sc.update({
+          navName: `[${newName.split(" (")[0]}] ${cleanBase}`
+        });
+      }
+    }
+
+    globalThis.Hooks?.callAll?.("aosTableChanged", tableId, TableManager.getTable(tableId));
+    globalThis.Hooks?.callAll?.("aosBattleStateChanged");
+    return true;
+  }
+
+  /**
+   * Full-table reset ("整桌歸零"):
+   * - Reset battle state (Round 1/4, Turn 1/2, Phase 0, VP 0:0, clear Twist, reshuffle decks)
+   * - Reset all unit tokens on this table's Scene (full HP/models, clear turn & round flags)
+   * - Reset objective markers on this table's Scene to uncontrolled ("none")
+   * - Optionally clear player seats (attacker/defender/spectators)
+   * - Optionally remove unit tokens while keeping terrain & objectives on the board
+   */
+  static async resetEntireTable(
+    tableId,
+    {
+      resetBattleState = true,
+      resetUnits = true,
+      resetObjectives = true,
+      clearSeats = false,
+      removeUnitTokens = false,
+      postNotice = true
+    } = {}
+  ) {
+    const tbl = TableManager.getTable(tableId);
+    if (!tbl) return false;
+
+    const targetScene =
+      (tbl.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
+      (String(tableId).startsWith("scene:") ? globalThis.game?.scenes?.get?.(String(tableId).slice(6)) : null) ||
+      null;
+
+    // 1. Reset battle state (Round 1/4, Turn 1/2, Phase 0, VP 0:0, Twist cleared, Decks reshuffled)
+    if (resetBattleState) {
+      const { BattleTrackerApp, createInitialBattleState } = await import("./battle-tracker.mjs");
+      const prev = BattleTrackerApp.getState(tableId);
+      const fresh = createInitialBattleState({
+        battlepackId: prev.battlepackId,
+        realm: prev.realm,
+        deployment: prev.deployment,
+        announcePhases: prev.announcePhases,
+        hideOpponentHand: prev.hideOpponentHand
+      });
+      if (!clearSeats) {
+        fresh.sides.attacker.label = prev.sides.attacker.label;
+        fresh.sides.attacker.userId = prev.sides.attacker.userId;
+        fresh.sides.defender.label = prev.sides.defender.label;
+        fresh.sides.defender.userId = prev.sides.defender.userId;
+      }
+      await BattleTrackerApp.updateState(async (s) => {
+        Object.keys(s).forEach((k) => delete s[k]);
+        Object.assign(s, fresh);
+      }, tableId);
+    }
+
+    // 2. Clear seats if requested
+    if (clearSeats) {
+      await TableManager.updateConfig((cfg) => {
+        if (!cfg.tables[tableId]) return;
+        cfg.tables[tableId].attackerUserId = "";
+        cfg.tables[tableId].defenderUserId = "";
+        cfg.tables[tableId].spectatorIds = [];
+      });
+    }
+
+    // 3. Scene token actions (unit reset / unit removal / objective reset)
+    let restoredUnits = 0;
+    let removedUnits = 0;
+    let resetObjCount = 0;
+
+    if (targetScene?.tokens) {
+      const tokenIdsToDelete = [];
+      for (const tok of targetScene.tokens) {
+        const actor = tok.actor;
+        if (!actor) continue;
+        if (actor.type === "unit") {
+          if (removeUnitTokens) {
+            tokenIdsToDelete.push(tok.id);
+          } else if (resetUnits) {
+            const maxHp = Number(actor.system?.health?.max ?? 1);
+            const maxModels = Number(actor.system?.models?.max ?? 1);
+            if (typeof actor.update === "function") {
+              await actor.update({
+                "system.health.value": maxHp,
+                "system.models.value": maxModels,
+                "system.turnState.moveCapOverride": 0,
+                "system.turnState.moveCapMode": "",
+                "system.turnState.moved": false,
+                "system.turnState.ran": false,
+                "system.turnState.retreated": false,
+                "system.turnState.shot": false,
+                "system.turnState.charged": false,
+                "system.turnState.fought": false,
+                "system.turnState.strikeOrder": "normal",
+                "system.oncePerBattleUsed": {}
+              });
+            }
+            if (typeof actor.resetTurnState === "function") {
+              await actor.resetTurnState({ resetRoundAbilities: true });
+            }
+            restoredUnits++;
+          }
+        } else if (actor.type === "objective" && resetObjectives) {
+          if (typeof actor.update === "function") {
+            await actor.update({ "system.controlledBy": "none" });
+          }
+          resetObjCount++;
+        }
+      }
+      if (tokenIdsToDelete.length && typeof targetScene.deleteEmbeddedDocuments === "function") {
+        await targetScene.deleteEmbeddedDocuments("Token", tokenIdsToDelete);
+        removedUnits = tokenIdsToDelete.length;
+      }
+    }
+
+    // 4. Refresh Canvas / HUD / Lobby
+    if (globalThis.canvas?.ready && globalThis.canvas?.tokens?.placeables) {
+      canvas.tokens.placeables.forEach((t) => t.refresh?.());
+    }
+    globalThis.Hooks?.callAll?.("aosTableChanged", tableId, TableManager.getTable(tableId));
+    globalThis.Hooks?.callAll?.("aosBattleStateChanged");
+
+    // 5. Post isolated Table-Channel confirmation notice
+    if (postNotice && globalThis.ChatMessage?.create) {
+      const shortTbl = tbl.name.split(" (")[0];
+      const parts = [];
+      if (resetBattleState) parts.push("輪次歸零至第 1 輪 · VP 0:0 · 重洗戰術牌庫與清空轉折卡");
+      if (removeUnitTokens) parts.push(`已清除 ${removedUnits} 個單位棋子（保留地形與目標點）`);
+      else if (resetUnits) parts.push(`已回復 ${restoredUnits} 個單位滿血與行動標記`);
+      if (resetObjectives) parts.push(`已將 ${resetObjCount} 座目標點設為未控制`);
+      if (clearSeats) parts.push("已清空本桌玩家座位");
+
+      await ChatMessage.create({
+        content: `
+          <div class="aos-chat-card">
+            <header class="aos-card-header phase-dark">
+              <span class="phase-tag">整桌歸零 Table Reset · ${shortTbl}</span>
+              <h4><i class="fa-solid fa-rotate-left"></i> 【${shortTbl}】已重置完畢！</h4>
+            </header>
+            <div class="aos-card-body">
+              <p class="aos-rule-hint" style="margin:0;">${parts.join(" ｜ ") || "已完成重置"}。可直接點擊「🎲 開輪擲骰抽牌」開始新的一局！</p>
+            </div>
+          </div>
+        `,
+        flags: {
+          [SYSTEM_ID]: {
+            channel: "table",
+            tableId,
+            tableName: shortTbl
+          }
+        }
+      });
+    }
+
+    return true;
+  }
 }
 
 /**
@@ -370,6 +551,7 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
       createTable: TableManagerApp.#onCreateTable,
       deleteTable: TableManagerApp.#onDeleteTable,
       renameTable: TableManagerApp.#onRenameTable,
+      resetTable: TableManagerApp.#onResetTable,
       joinSeat: TableManagerApp.#onJoinSeat,
       switchToTable: TableManagerApp.#onSwitchToTable,
       generateTableScene: TableManagerApp.#onGenerateTableScene,
@@ -473,23 +655,41 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
       ui.notifications.warn("僅限 GM 可新增對戰桌次！");
       return;
     }
-    let createdName = "";
+    const cfgNow = TableManager.getConfig();
+    let idx = Object.keys(cfgNow.tables).length + 1;
+    while (cfgNow.tables[`table-${idx}`]) idx++;
+    const defaultName = `第 ${idx} 桌 (Table ${idx})`;
+
+    const customName = await DialogV2.prompt({
+      window: { title: "新增對戰桌次（自訂名稱）" },
+      content: `
+        <div class="form-group">
+          <label>請輸入新桌次顯示名稱</label>
+          <input type="text" name="tName" value="${foundry.utils.escapeHTML(defaultName)}" placeholder="例如：店長挑戰桌、新手教學桌" />
+        </div>
+      `,
+      ok: {
+        label: "建立桌次",
+        callback: (ev, btn) => btn.form.elements.tName.value.trim() || defaultName
+      }
+    });
+    if (!customName) return;
+
     await TableManager.updateConfig((cfg) => {
-      let idx = Object.keys(cfg.tables).length + 1;
-      while (cfg.tables[`table-${idx}`]) idx++;
-      const id = `table-${idx}`;
-      createdName = `第 ${idx} 桌 (Table ${idx})`;
+      let nextIdx = Object.keys(cfg.tables).length + 1;
+      while (cfg.tables[`table-${nextIdx}`]) nextIdx++;
+      const id = `table-${nextIdx}`;
       cfg.tables[id] = {
         id,
-        name: createdName,
-        color: TABLE_COLORS[(idx - 1) % TABLE_COLORS.length],
+        name: customName,
+        color: TABLE_COLORS[(nextIdx - 1) % TABLE_COLORS.length],
         sceneId: "",
         attackerUserId: "",
         defenderUserId: "",
         spectatorIds: []
       };
     });
-    ui.notifications.info(`已新增對戰桌次【${createdName}】！`);
+    ui.notifications.info(`已新增對戰桌次【${customName}】！`);
   }
 
   static async #onRenameTable(event, target) {
@@ -499,23 +699,86 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!tbl) return;
 
     await DialogV2.prompt({
-      window: { title: `重新命名桌次 — ${tbl.name}` },
+      window: { title: `自訂桌次名稱 — ${tbl.name}` },
       content: `
         <div class="form-group">
-          <label>桌次顯示名稱</label>
+          <label>桌次顯示名稱（將同步更新頂部輪次列、聊天標籤與綁定地圖名稱）</label>
           <input type="text" name="tName" value="${foundry.utils.escapeHTML(tbl.name)}" />
         </div>
       `,
       ok: {
-        label: "儲存",
+        label: "儲存名稱",
         callback: async (ev, btn) => {
           const val = btn.form.elements.tName.value.trim();
           if (!val) return;
-          await TableManager.updateConfig((cfg) => {
-            if (cfg.tables[tableId]) cfg.tables[tableId].name = val;
-          });
+          await TableManager.renameTable(tableId, val);
+          ui.notifications.info(`已將桌次重新命名為【${val}】！`);
         }
       }
+    });
+  }
+
+  static async #onResetTable(event, target) {
+    if (!game.user?.isGM) {
+      ui.notifications.warn("僅限 GM 可執行整桌歸零！");
+      return;
+    }
+    const tableId = target.dataset.tableId;
+    const tbl = TableManager.getTable(tableId);
+    if (!tbl) return;
+
+    await DialogV2.wait({
+      window: {
+        title: `整桌歸零 — ${tbl.name}`,
+        icon: "fa-solid fa-rotate-left"
+      },
+      position: { width: 460 },
+      content: `
+        <div class="aos-form-grid">
+          <p class="aos-rule-hint" style="margin:0;">僅重置<strong>【${foundry.utils.escapeHTML(tbl.name)}】</strong>，完全不影響其他桌次的戰局與棋子！請勾選要歸零的項目：</p>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" name="resetBattleState" checked />
+            重置輪次（第 1/4 輪）、VP（0 : 0）、清空轉折卡並重洗戰術牌庫
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" name="resetUnits" checked />
+            本桌所有單位回復滿血、模型數復原、清空行動標記與一次限定技能
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" name="resetObjectives" checked />
+            重設本桌所有目標點為「未控制」
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;">
+            <input type="checkbox" name="clearSeats" />
+            同時清空本桌玩家座位（進攻方／防守方／觀戰者）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;color:#991b1b;">
+            <input type="checkbox" name="removeUnitTokens" />
+            清除本桌地圖上的所有單位棋子（保留地形與目標點）
+          </label>
+        </div>
+      `,
+      buttons: [
+        {
+          action: "reset",
+          label: "確認整桌歸零",
+          icon: "fa-solid fa-rotate-left",
+          default: true,
+          callback: async (ev, btn) => {
+            const f = btn.form.elements;
+            await TableManager.resetEntireTable(tableId, {
+              resetBattleState: f.resetBattleState.checked,
+              resetUnits: f.resetUnits.checked,
+              resetObjectives: f.resetObjectives.checked,
+              clearSeats: f.clearSeats.checked,
+              removeUnitTokens: f.removeUnitTokens.checked,
+              postNotice: true
+            });
+            ui.notifications.info(`【${tbl.name}】已整桌歸零！`);
+          }
+        },
+        { action: "cancel", label: "取消" }
+      ]
     });
   }
 

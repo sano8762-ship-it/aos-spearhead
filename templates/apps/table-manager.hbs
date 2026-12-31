@@ -30,7 +30,7 @@
             <span class="w-tag">{{t.battleSummary}}</span>
           </div>
 
-          <div style="display:flex;gap:5px;align-items:center;">
+          <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">
             <button type="button" class="aos-sm-btn primary" data-action="switchToTable" data-table-id="{{t.id}}" title="切換我的聊天戰報與畫面至此桌地圖">
               <i class="fa-solid fa-location-arrow"></i> 進入此桌
             </button>
@@ -41,8 +41,11 @@
               <button type="button" class="aos-sm-btn" data-action="generateTableScene" data-table-id="{{t.id}}" title="為此桌一鍵生成專屬 30x22.4 戰場地圖">
                 <i class="fa-solid fa-map"></i> 生成地圖
               </button>
-              <button type="button" class="aos-sm-btn" data-action="renameTable" data-table-id="{{t.id}}" title="重新命名桌次">
-                <i class="fa-solid fa-pen"></i>
+              <button type="button" class="aos-sm-btn" data-action="renameTable" data-table-id="{{t.id}}" title="自訂桌次名稱">
+                <i class="fa-solid fa-pen"></i> 改名
+              </button>
+              <button type="button" class="aos-sm-btn gold" data-action="resetTable" data-table-id="{{t.id}}" title="整桌歸零（重置輪次、VP、單位血量與目標點控制權）">
+                <i class="fa-solid fa-rotate-left"></i> 整桌歸零
               </button>
               <button type="button" class="aos-sm-btn danger" data-action="deleteTable" data-table-id="{{t.id}}" title="刪除此桌次">
                 <i class="fa-solid fa-trash"></i>
