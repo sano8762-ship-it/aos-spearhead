@@ -84,6 +84,61 @@ export class BattlefieldGenerator {
   }
 
   /**
+   * Read the active Scene background image path (FVTT v14 embedded Level first, v13 top-level fallback).
+   */
+  static getSceneBackgroundSrc(scene) {
+    if (!scene) return "";
+    try {
+      const levels = scene.levels;
+      if (levels && levels.size > 0) {
+        const activeLvl =
+          (globalThis.canvas?.level?.id && levels.get?.(globalThis.canvas.level.id)) ||
+          (scene.initialLevel && levels.get?.(scene.initialLevel)) ||
+          Array.from(levels.values?.() ?? levels)[0];
+        if (activeLvl?.background?.src) return activeLvl.background.src;
+      }
+    } catch {
+      // Fallback to top-level field
+    }
+    return scene.background?.src || "";
+  }
+
+  /**
+   * Write a battlemat background image & color to a Scene with full FVTT v14 Scene Levels + v13 compatibility.
+   */
+  static async applySceneBackground(scene, src, bgColor = "#1f1210") {
+    if (!scene || !src) return false;
+    try {
+      await scene.update({
+        "background.src": src,
+        backgroundColor: bgColor
+      });
+    } catch (err) {
+      console.warn("[aos-spearhead] top-level scene background update failed:", err);
+    }
+
+    // FVTT v14 moved scene backgrounds onto embedded Level documents (`scene.levels`).
+    const levels = scene.levels;
+    if (levels && levels.size > 0 && typeof scene.updateEmbeddedDocuments === "function") {
+      try {
+        const levelList = Array.from(levels.values?.() ?? levels);
+        const updates = levelList
+          .filter((lvl) => lvl?.id)
+          .map((lvl) => ({
+            _id: lvl.id,
+            "background.src": src
+          }));
+        if (updates.length) {
+          await scene.updateEmbeddedDocuments("Level", updates);
+        }
+      } catch (err) {
+        console.warn("[aos-spearhead] FVTT v14 Level background update failed:", err);
+      }
+    }
+    return true;
+  }
+
+  /**
    * Live-swap the currently viewed Scene's background battlemat board in one click (no tokens moved/deleted).
    */
   static async switchCurrentSceneBoard(boardId, { scene = null } = {}) {
@@ -97,15 +152,19 @@ export class BattlefieldGenerator {
       return false;
     }
     const preset = BATTLEMAT_BOARDS.find((b) => b.id === boardId);
+    let deployment = "horizontal";
+    try {
+      const { BattleTrackerApp } = await import("./battle-tracker.mjs");
+      deployment = BattleTrackerApp.getState()?.deployment || "horizontal";
+    } catch {
+      deployment = "horizontal";
+    }
     const resolved =
       preset && preset.src
         ? { src: preset.src, bgColor: preset.bgColor, label: preset.label }
-        : BattlefieldGenerator.resolveBoardSrc("svg-auto", "aqshy", "horizontal");
+        : BattlefieldGenerator.resolveBoardSrc("svg-auto", "aqshy", deployment);
 
-    await targetScene.update({
-      "background.src": resolved.src,
-      backgroundColor: resolved.bgColor
-    });
+    await BattlefieldGenerator.applySceneBackground(targetScene, resolved.src, resolved.bgColor);
     globalThis.ui?.notifications?.info?.(`已切換本場戰場底板為【${resolved.label}】！`);
     globalThis.Hooks?.callAll?.("aosBattleStateChanged");
     return true;
@@ -180,10 +239,10 @@ export class BattlefieldGenerator {
             </select>
           </div>
           <div class="form-group">
-            <label>選擇部署地圖 Deployment Map（由防守方選擇）</label>
+            <label>預設部署方式 Deployment（開局決定先後攻時可隨時切換對邊／斜邊）</label>
             <select name="deployment">
-              <option value="horizontal">水平部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
-              <option value="diagonal">對角線部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
+              <option value="horizontal">對邊部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
+              <option value="diagonal">斜邊部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
             </select>
           </div>
           <label style="display:flex;align-items:center;gap:6px;margin-top:6px;">

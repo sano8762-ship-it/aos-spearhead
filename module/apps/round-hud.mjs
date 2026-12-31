@@ -100,8 +100,12 @@ export class RoundPhaseHud {
       `;
     }).join("");
 
-    const curBg = globalThis.canvas?.scene?.background?.src || "";
+    const curBg = BattlefieldGenerator.getSceneBackgroundSrc(globalThis.canvas?.scene);
     const isGM = Boolean(globalThis.game?.user?.isGM);
+    const deployMode = state.deployment === "diagonal" ? "diagonal" : "horizontal";
+    const deployBtnHtml = `<button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeployment" title="切換部署方式：對邊 (Horizontal) / 斜邊 (Diagonal)，並即時更新地圖部署線">
+      <i class="fa-solid fa-diamond-turn-right"></i> ${deployMode === "diagonal" ? "斜邊" : "對邊"}
+    </button>`;
     const boardSwitcherHtml = isGM
       ? `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（不影響棋子位置）">${BATTLEMAT_BOARDS.map((b) => {
           const sel =
@@ -139,6 +143,7 @@ export class RoundPhaseHud {
         </div>
 
         <div class="aos-hud-actions">
+          ${deployBtnHtml}
           ${boardSwitcherHtml}
           <button type="button" class="aos-hud-btn gold" data-aos-hud="startRound" title="一鍵執行每輪開始：先攻擲骰 (1D6 vs 1D6) + 判定劣勢方 + 抽轉折卡 + 雙方戰術卡補滿 3 張">
             <i class="fa-solid fa-dice"></i> 開輪擲骰抽牌
@@ -203,6 +208,9 @@ export class RoundPhaseHud {
           await BattleTrackerApp.endTurn(tid);
         } else if (act === "startRound") {
           await BattleTrackerApp.runStartOfRoundSequence(tid);
+        } else if (act === "toggleDeployment") {
+          const cur = BattleTrackerApp.getState(tid)?.deployment === "diagonal" ? "diagonal" : "horizontal";
+          await BattleTrackerApp.setDeployment(cur === "diagonal" ? "horizontal" : "diagonal", tid);
         }
       });
     });

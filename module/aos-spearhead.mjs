@@ -12,6 +12,7 @@ import { AosActorSheet } from "./sheets/actor-sheet.mjs";
 import { AosItemSheet } from "./sheets/item-sheet.mjs";
 import { AttackFlow } from "./dice/attack-flow.mjs";
 import { TokenAuras } from "./canvas/auras.mjs";
+import { DeploymentOverlay } from "./canvas/deployment-overlay.mjs";
 import { createAosTokenClass, TokenMoveLimiter } from "./canvas/move-limiter.mjs";
 import { promptMeasureSelectedToTarget } from "./canvas/measurement.mjs";
 import { BattlefieldGenerator } from "./apps/battlefield-generator.mjs";
@@ -182,6 +183,7 @@ Hooks.once("init", () => {
 
   registerHandlebarsHelpers();
   TokenAuras.registerHooks();
+  DeploymentOverlay.registerHooks();
   TokenMoveLimiter.registerHooks();
   TabbedChatManager.registerHooks();
   RoundPhaseHud.registerHooks();
@@ -400,17 +402,32 @@ Hooks.once("ready", async () => {
         await scene.updateEmbeddedDocuments("Token", updates);
       }
 
-      // Auto-upgrade legacy flat SVG map backgrounds to scenic WebP battlemat boards
-      const bgSrc = scene.background?.src || "";
-      if (bgSrc.endsWith(".svg") && bgSrc.includes(`systems/${SYSTEM_ID}/assets/maps/`)) {
-        const isJade = bgSrc.includes("ghyran");
+      // Auto-upgrade legacy flat SVG map backgrounds OR repair blank FVTT v14 embedded Level backgrounds
+      const topBg = scene.background?.src || "";
+      const lvlBg = BattlefieldGenerator.getSceneBackgroundSrc(scene);
+      const effectiveBg = lvlBg || topBg;
+      if (effectiveBg.endsWith(".svg") && effectiveBg.includes(`systems/${SYSTEM_ID}/assets/maps/`)) {
+        const isJade = effectiveBg.includes("ghyran");
         const nextBg = isJade
           ? `systems/${SYSTEM_ID}/assets/maps/board-jade-ruins.webp`
           : `systems/${SYSTEM_ID}/assets/maps/board-ash-wastes.webp`;
-        await scene.update({
-          "background.src": nextBg,
-          backgroundColor: isJade ? "#142218" : "#1f1210"
-        });
+        await BattlefieldGenerator.applySceneBackground(
+          scene,
+          nextBg,
+          isJade ? "#142218" : "#1f1210"
+        );
+      } else if (topBg && !lvlBg && scene.levels?.size > 0) {
+        await BattlefieldGenerator.applySceneBackground(
+          scene,
+          topBg,
+          scene.backgroundColor || "#1f1210"
+        );
+      } else if (!effectiveBg && (scene.name?.includes("先鋒") || scene.name?.includes("Spearhead"))) {
+        await BattlefieldGenerator.applySceneBackground(
+          scene,
+          `systems/${SYSTEM_ID}/assets/maps/board-ash-wastes.webp`,
+          "#1f1210"
+        );
       }
     }
   }

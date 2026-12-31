@@ -849,14 +849,56 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     await BattleTrackerApp.runStartOfRoundSequence(this.getActiveTableId());
   }
 
+  static async setDeployment(deployment, tableId = null, { notify = true } = {}) {
+    const mode = deployment === "diagonal" ? "diagonal" : "horizontal";
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    await BattleTrackerApp.updateState((s) => {
+      s.deployment = mode;
+    }, tid);
+
+    // If the table's scene uses an SVG wireframe map, swap it to match horizontal/diagonal
+    try {
+      const { BattlefieldGenerator } = await import("./battlefield-generator.mjs");
+      const tbl = TableManager.getTable(tid);
+      const scene =
+        (tbl?.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
+        globalThis.canvas?.scene ||
+        null;
+      if (scene && globalThis.game?.user?.isGM) {
+        const curBg = BattlefieldGenerator.getSceneBackgroundSrc(scene);
+        if (curBg.endsWith(".svg") && curBg.includes(`systems/${SYSTEM_ID}/assets/maps/`)) {
+          const isJade = curBg.includes("ghyran");
+          const nextSvg = `systems/${SYSTEM_ID}/assets/maps/${isJade ? "ghyran" : "aqshy"}-${mode}.svg`;
+          if (nextSvg !== curBg) {
+            await BattlefieldGenerator.applySceneBackground(
+              scene,
+              nextSvg,
+              isJade ? "#14261c" : "#261512"
+            );
+          }
+        }
+      }
+    } catch {
+      // Ignore if running in headless test
+    }
+
+    globalThis.Hooks?.callAll?.("aosBattleStateChanged");
+    if (notify) {
+      globalThis.ui?.notifications?.info?.(
+        `已切換本桌部署方式為【${mode === "diagonal" ? "斜邊部署 Diagonal" : "對邊部署 Horizontal"}】！`
+      );
+    }
+    return mode;
+  }
+
   static async #onRollPriority() {
     const tid = this.getActiveTableId();
     const state = BattleTrackerApp.getState(tid);
 
     if (state.round === 1) {
       const doPreBattleRoll = await DialogV2.confirm({
-        window: { title: "第 1 輪先手規則提醒" },
-        content: `<p>依官方先鋒模式規則：<strong>第 1 戰鬥輪次不進行先攻擲骰</strong>，而是直接由<strong>【進攻方 Attacker】決定誰先手</strong>（點擊戰局面板藍／紅陣營按鈕即可切換）。<br/>您是否要改擲一次「戰前決定誰當進攻方／防守方」的 1D6 拼點骰？</p>`
+        window: { title: "第 1 輪決定先後攻與部署方式" },
+        content: `<p>依官方先鋒模式規則：<strong>第 1 戰鬥輪次不進行先攻擲骰</strong>，而是戰前先決定<strong>進攻方／防守方</strong>，再由防守方選擇<strong>部署方式（對邊／斜邊）</strong>，最後由進攻方決定<strong>誰先手</strong>。<br/>是否要立即擲一次 1D6 拼點骰，並在結果視窗選擇<strong>先後攻與部署方式（對邊／斜邊）</strong>？</p>`
       });
       if (!doPreBattleRoll) return;
     }
@@ -880,7 +922,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-gold">
-            <span class="phase-tag">${state.round === 1 ? "戰前拼點 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
+            <span class="phase-tag">${state.round === 1 ? "戰前決定先後攻 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
             <h4>贏家：【${state.sides[winnerSide].label}】</h4>
           </header>
           <div class="aos-card-body">
@@ -891,7 +933,71 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       `
     });
 
-    if (state.round === 1) return;
+    if (state.round === 1) {
+      const otherSide = winnerSide === "attacker" ? "defender" : "attacker";
+      const curDeploy = state.deployment === "diagonal" ? "diagonal" : "horizontal";
+      const result = await DialogV2.wait({
+        window: { title: `開局設定：先後攻與部署方式 — ${state.sides[winnerSide].label} 獲勝` },
+        position: { width: 470 },
+        content: `
+          <div class="aos-form-grid">
+            <p style="margin:0 0 6px;">拼點贏家：<strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。請決定第 1 輪先後手與本場部署方式：</p>
+            <div class="form-group">
+              <label>部署方式 Deployment（由防守方選擇）</label>
+              <select name="deployment">
+                <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
+                <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>第 1 輪先手方（由進攻方決定誰先動）</label>
+              <select name="firstTurnSide">
+                <option value="${winnerSide}" selected>${foundry.utils.escapeHTML(state.sides[winnerSide].label)} 先手</option>
+                <option value="${otherSide}">${foundry.utils.escapeHTML(state.sides[otherSide].label)} 先手</option>
+              </select>
+            </div>
+          </div>
+        `,
+        buttons: [
+          {
+            action: "confirm",
+            label: "確認先後攻與部署",
+            icon: "fa-solid fa-check",
+            default: true,
+            callback: (ev, btn) => ({
+              deployment: btn.form.elements.deployment.value === "diagonal" ? "diagonal" : "horizontal",
+              firstTurnSide: btn.form.elements.firstTurnSide.value === "defender" ? "defender" : "attacker"
+            })
+          },
+          { action: "cancel", label: "取消" }
+        ]
+      });
+
+      if (!result || typeof result !== "object") return;
+      await BattleTrackerApp.setDeployment(result.deployment, tid, { notify: false });
+      await BattleTrackerApp.updateState((s) => {
+        s.firstTurnSide = result.firstTurnSide;
+        s.activeSide = result.firstTurnSide;
+        s.turnInRound = 1;
+        s.phaseIndex = 0;
+      }, tid);
+
+      const deployLabel = result.deployment === "diagonal" ? "斜邊部署 Diagonal" : "對邊部署 Horizontal";
+      await postTableChatMessage(tid, {
+        content: `
+          <div class="aos-chat-card">
+            <header class="aos-card-header phase-dark">
+              <span class="phase-tag">開局部署與先後攻已定</span>
+              <h4>${deployLabel} · ${state.sides[result.firstTurnSide].label} 先手</h4>
+            </header>
+            <div class="aos-card-body">
+              <p style="margin:0;">戰場部署線已即時更新為<strong>${deployLabel}</strong>，請雙方依領土分區完成部署後點擊「開輪擲骰抽牌」開始第 1 輪！</p>
+            </div>
+          </div>
+        `
+      });
+      return;
+    }
 
     const otherSide = winnerSide === "attacker" ? "defender" : "attacker";
     const willWinnerSeize = state.lastRoundSecondSide === winnerSide;
