@@ -54,20 +54,25 @@
     {{/if}}
   </div>
 
-  <footer style="padding:8px 12px;background:#26221d;color:#f5efe0;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+  <footer style="padding:8px 12px;background:#26221d;color:#f5efe0;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
     <div style="display:flex;gap:6px;">
       <button type="button" class="aos-sm-btn" data-action="selectAllVisible">全選目前列表</button>
       <button type="button" class="aos-sm-btn" data-action="clearSelection">清除勾選</button>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;">
-      <label style="font-size:12px;">匯入預設陣營方：</label>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <select name="importTablePrefix" style="height:28px;" title="分桌遊玩或同陣營內戰時，可加上桌次前綴區分資料夾">
+        <option value="">不標記桌次資料夾</option>
+        {{#each tables as |tb|}}
+          <option value="{{tb.shortName}}">標記 [{{tb.shortName}}]</option>
+        {{/each}}
+      </select>
       <select name="importSide" style="height:28px;">
-        <option value="default">依資料包預設</option>
+        <option value="default">依資料包預設陣營方</option>
         <option value="attacker">設為 🔵 進攻方 Attacker</option>
         <option value="defender">設為 🔴 防守方 Defender</option>
       </select>
       <button type="button" class="aos-primary-btn sm" data-action="importSelectedForces">
-        <i class="fa-solid fa-download"></i> 匯入勾選的先鋒軍至世界
+        <i class="fa-solid fa-download"></i> 匯入勾選先鋒軍
       </button>
     </div>
   </footer>

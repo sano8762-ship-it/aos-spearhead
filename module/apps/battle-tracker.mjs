@@ -5,15 +5,20 @@ import {
 import { measureObjectiveControl } from "../canvas/measurement.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { RulesJournalManager } from "./rules-journal.mjs";
+import { TableManager, TableManagerApp } from "./table-manager.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
 /**
- * Capture current controlledBy state of all Objective Tokens on the active Scene.
+ * Capture current controlledBy state of all Objective Tokens on the active Scene (if matching table).
  */
-function captureSceneObjectivesSnapshot() {
+function captureSceneObjectivesSnapshot(tableId = null) {
   const snap = {};
   if (!globalThis.canvas?.ready || !canvas.tokens?.placeables) return snap;
+  if (tableId) {
+    const tbl = TableManager.getTable(tableId);
+    if (tbl?.sceneId && canvas.scene?.id !== tbl.sceneId) return snap;
+  }
   for (const t of canvas.tokens.placeables) {
     if (t.actor?.type === "objective") {
       const key = String(t.actor.system.objectiveNumber || t.id);
@@ -24,7 +29,7 @@ function captureSceneObjectivesSnapshot() {
 }
 
 /**
- * Create a fresh initial Spearhead Battle State object.
+ * Create a fresh initial Spearhead Battle State object for a single Table.
  */
 export function createInitialBattleState(overrides = {}) {
   const bp = DataPackManager.getActiveBattlepack(overrides.battlepackId);
@@ -75,9 +80,6 @@ export function createInitialBattleState(overrides = {}) {
   };
 }
 
-/**
- * Shuffle an array using Fisher-Yates.
- */
 function shuffleArray(arr) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -87,9 +89,6 @@ function shuffleArray(arr) {
   return copy;
 }
 
-/**
- * Look up a Battle Tactic card definition by ID within the active battlepack (or fallback across packs).
- */
 function getTacticCardById(id, battlepackId = null) {
   const deck = DataPackManager.getActiveTacticDeck(battlepackId);
   const found = deck.find((c) => c.id === id);
@@ -102,18 +101,40 @@ function getTacticCardById(id, battlepackId = null) {
 }
 
 /**
- * Spearhead Battle, Phase, VP, Twist & Battle Tactic Tracker (Foundry VTT v14 ApplicationV2).
+ * Helper to post a ChatMessage explicitly isolated to a specific Table (`channel: "table", tableId`).
+ */
+async function postTableChatMessage(tableId, msgData = {}) {
+  const tbl = TableManager.getTable(tableId);
+  const tableName = tbl?.name?.split(" (")[0] || tableId;
+  return ChatMessage.create({
+    ...msgData,
+    flags: {
+      ...(msgData.flags || {}),
+      [SYSTEM_ID]: {
+        ...(msgData.flags?.[SYSTEM_ID] || {}),
+        channel: "table",
+        tableId,
+        tableName
+      }
+    }
+  });
+}
+
+/**
+ * Multi-Table Spearhead Battle, Phase, VP, Twist & Battle Tactic Tracker (Foundry VTT v14 ApplicationV2).
+ * Each Table (`table-1`, `table-2`, ...) maintains its own completely independent battle state!
  */
 export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static instance = null;
   viewingHandSide = null;
+  pinnedTableId = null;
 
   static DEFAULT_OPTIONS = {
     id: "aos-spearhead-battle-tracker",
     classes: ["aos-spearhead", "aos-battle-tracker"],
     position: {
-      width: 690,
-      height: 760
+      width: 700,
+      height: 770
     },
     window: {
       title: "先鋒軍戰局追蹤面板 (Spearhead Battle Tracker)",
@@ -130,6 +151,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       startNewRound: BattleTrackerApp.#onStartNewRound,
       resetBattle: BattleTrackerApp.#onResetBattle,
       openRulesJournal: BattleTrackerApp.#onOpenRulesJournal,
+      openTableLobby: BattleTrackerApp.#onOpenTableLobby,
       adjustVp: BattleTrackerApp.#onAdjustVp,
       syncObjectivesOnly: BattleTrackerApp.#onSyncObjectivesOnly,
       scoreObjectives: BattleTrackerApp.#onScoreObjectives,
@@ -155,9 +177,14 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   };
 
-  static open() {
+  static open(tableId = null) {
     if (!BattleTrackerApp.instance) {
       BattleTrackerApp.instance = new BattleTrackerApp();
+    }
+    if (tableId) {
+      BattleTrackerApp.instance.pinnedTableId = tableId;
+    } else {
+      BattleTrackerApp.instance.pinnedTableId = null;
     }
     BattleTrackerApp.instance.render({ force: true });
     return BattleTrackerApp.instance;
@@ -169,24 +196,54 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }
   }
 
-  static getState() {
-    const raw = game.settings.get(SYSTEM_ID, "battleState");
-    if (!raw || !raw.sides) return createInitialBattleState();
-    return foundry.utils.mergeObject(createInitialBattleState({ battlepackId: raw.battlepackId }), raw, {
-      inplace: false
-    });
+  getActiveTableId() {
+    return this.pinnedTableId || TableManager.getUserTableId();
   }
 
-  static async updateState(mutator) {
-    const current = BattleTrackerApp.getState();
+  /**
+   * Read per-table battle state (migrating legacy single-table `battleState` into `table-1` automatically).
+   */
+  static getState(tableId = null) {
+    const resolvedTableId =
+      tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+
+    let byTable = {};
+    if (globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.battleStatesByTable`)) {
+      byTable = game.settings.get(SYSTEM_ID, "battleStatesByTable") || {};
+    }
+
+    let raw = byTable[resolvedTableId];
+    if (!raw && resolvedTableId === "table-1" && globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.battleState`)) {
+      raw = game.settings.get(SYSTEM_ID, "battleState");
+    }
+
+    if (!raw || !raw.sides) return createInitialBattleState();
+    return foundry.utils.mergeObject(
+      createInitialBattleState({ battlepackId: raw.battlepackId }),
+      raw,
+      { inplace: false }
+    );
+  }
+
+  static async updateState(mutator, tableId = null) {
+    const resolvedTableId =
+      tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const current = BattleTrackerApp.getState(resolvedTableId);
     const next = foundry.utils.deepClone(current);
     await mutator(next);
 
     if (game.user.isGM) {
-      await game.settings.set(SYSTEM_ID, "battleState", next);
+      const all = foundry.utils.deepClone(
+        game.settings.settings.has(`${SYSTEM_ID}.battleStatesByTable`)
+          ? game.settings.get(SYSTEM_ID, "battleStatesByTable") || {}
+          : {}
+      );
+      all[resolvedTableId] = next;
+      await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
     } else {
       game.socket.emit(`system.${SYSTEM_ID}`, {
-        type: "updateBattleState",
+        type: "updateTableBattleState",
+        tableId: resolvedTableId,
         state: next
       });
     }
@@ -195,14 +252,27 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   /** @override */
   async _prepareContext(options) {
     const context = await super._prepareContext(options);
-    const state = BattleTrackerApp.getState();
+    const activeTableId = this.getActiveTableId();
+    const activeTable = TableManager.getTable(activeTableId) || TableManager.getCurrentUserTable();
+    const allTables = TableManager.getTablesList().map((t) => ({
+      id: t.id,
+      name: t.name.split(" (")[0],
+      selected: t.id === activeTableId
+    }));
+    if (!allTables.some((t) => t.id === activeTableId)) {
+      allTables.push({ id: activeTableId, name: activeTable.name, selected: true });
+    }
+
+    const state = BattleTrackerApp.getState(activeTableId);
     const currentPhase = TURN_PHASES[state.phaseIndex] ?? TURN_PHASES[0];
 
-    // Auto-pick default hand tab matching bound player on first open
     if (!this.viewingHandSide) {
       const uid = game.user?.id;
-      if (uid && state.sides.defender.userId === uid) this.viewingHandSide = "defender";
-      else this.viewingHandSide = "attacker";
+      if (uid && (state.sides.defender.userId === uid || activeTable.defenderUserId === uid)) {
+        this.viewingHandSide = "defender";
+      } else {
+        this.viewingHandSide = "attacker";
+      }
     }
 
     const battlepacks = DataPackManager.getActiveBattlepacks();
@@ -216,7 +286,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       ...r,
       isActive: r.id === state.realm
     }));
-    const activeRealmDef = realmButtons.find((r) => r.isActive) || realmButtons[0] || { theme: "orange" };
+    const activeRealmDef =
+      realmButtons.find((r) => r.isActive) || realmButtons[0] || { theme: "orange" };
 
     const phases = TURN_PHASES.map((p, idx) => ({
       ...p,
@@ -230,13 +301,22 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const oppSideKey = handSideKey === "attacker" ? "defender" : "attacker";
     const oppSide = state.sides[oppSideKey];
 
-    // Check multiplayer blind-hand protection
+    // Check multiplayer blind-hand protection (supports either BattleTracker userId OR Table seat userId!)
+    const effectiveSideUser =
+      handSide.userId ||
+      (handSideKey === "attacker" ? activeTable.attackerUserId : activeTable.defenderUserId) ||
+      "";
+    const effectiveOppUser =
+      oppSide.userId ||
+      (oppSideKey === "attacker" ? activeTable.attackerUserId : activeTable.defenderUserId) ||
+      "";
+
     let isHandHiddenForViewer = false;
     if (state.hideOpponentHand && !game.user?.isGM) {
       const uid = game.user?.id;
-      if (handSide.userId && handSide.userId !== uid) {
+      if (effectiveSideUser && effectiveSideUser !== uid) {
         isHandHiddenForViewer = true;
-      } else if (!handSide.userId && oppSide.userId === uid) {
+      } else if (!effectiveSideUser && effectiveOppUser === uid) {
         isHandHiddenForViewer = true;
       }
     }
@@ -251,13 +331,23 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       .map((id) => getTacticCardById(id, activeBp.id))
       .filter(Boolean);
 
-    const controlledToken = globalThis.canvas?.ready ? canvas.tokens.controlled?.[0] ?? null : null;
+    const isViewingThisTablesScene =
+      !activeTable.sceneId || globalThis.canvas?.scene?.id === activeTable.sceneId;
+
+    const controlledToken =
+      isViewingThisTablesScene && globalThis.canvas?.ready
+        ? canvas.tokens.controlled?.[0] ?? null
+        : null;
     const controlledUnit =
       controlledToken?.actor?.type === "unit" ? controlledToken.actor : null;
 
-    // Build Combat Phase Live Unit Queue when in Combat Phase
     let combatGroups = null;
-    if (currentPhase.id === "combat" && globalThis.canvas?.ready && canvas.tokens?.placeables) {
+    if (
+      isViewingThisTablesScene &&
+      currentPhase.id === "combat" &&
+      globalThis.canvas?.ready &&
+      canvas.tokens?.placeables
+    ) {
       const groups = { first: [], normal: [], last: [], done: [] };
       for (const t of canvas.tokens.placeables) {
         const a = t.actor;
@@ -293,6 +383,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     return {
       ...context,
+      activeTableId,
+      activeTableName: activeTable.name.split(" (")[0],
+      allTables,
       state,
       battlepackList,
       hasMultipleBattlepacks: battlepackList.length > 1,
@@ -322,9 +415,20 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   /** @override */
   _onRender(context, options) {
     super._onRender(context, options);
+
+    const tblSelect = this.element.querySelector("select[name='trackerTableSelect']");
+    tblSelect?.addEventListener("change", async (ev) => {
+      const nextTid = ev.target.value;
+      this.pinnedTableId = null;
+      this.viewingHandSide = null;
+      await TableManager.setMyActiveTable(nextTid, { viewScene: true, notify: true });
+      this.render();
+    });
+
     const bpSelect = this.element.querySelector("select[name='battlepackSelect']");
     bpSelect?.addEventListener("change", async (ev) => {
       const newBpId = ev.target.value;
+      const tid = this.getActiveTableId();
       const bp = DataPackManager.getActiveBattlepack(newBpId);
       const allIds = DataPackManager.getActiveTacticDeck(bp.id).map((c) => c.id);
       await BattleTrackerApp.updateState((s) => {
@@ -332,8 +436,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         s.realm = bp.realms?.[0]?.id || "aqshy";
         s.usedTwistIds = [];
         s.activeTwist = null;
-        // Re-seed decks if switching battlepacks mid-setup (before cards scored)
-        if (s.round === 1 && s.sides.attacker.scored.length === 0 && s.sides.defender.scored.length === 0) {
+        if (
+          s.round === 1 &&
+          s.sides.attacker.scored.length === 0 &&
+          s.sides.defender.scored.length === 0
+        ) {
           s.sides.attacker.deck = foundry.utils.deepClone(allIds);
           s.sides.attacker.hand = [];
           s.sides.attacker.discard = [];
@@ -341,29 +448,52 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           s.sides.defender.hand = [];
           s.sides.defender.discard = [];
         }
-      });
-      ui.notifications.info(`已切換對戰包為【${bp.label}】！`);
+      }, tid);
+      ui.notifications.info(`已切換本桌對戰包為【${bp.label}】！`);
     });
   }
 
-  /** Reset turn flags on all unit Actors belonging to a given side ("attacker" | "defender" | "all"). */
-  static async resetUnitsForSide(side, { resetRoundAbilities = false } = {}) {
+  /**
+   * Reset turn flags ONLY for units placed on THIS table's Scene (so other tables' units are untouched!).
+   */
+  static async resetUnitsForSide(side, { tableId = null, resetRoundAbilities = false } = {}) {
     if (!game.user.isGM) return;
-    const units = game.actors.filter(
-      (a) => a.type === "unit" && (side === "all" || a.system.side === side)
-    );
-    for (const u of units) {
-      await u.resetTurnState({ resetRoundAbilities });
-    }
-    if (globalThis.canvas?.ready && canvas.scene) {
-      for (const t of canvas.scene.tokens) {
-        if (!t.isLinked && t.actor?.type === "unit") {
-          if (side === "all" || t.actor.system.side === side) {
-            await t.actor.resetTurnState({ resetRoundAbilities });
-          }
+    const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
+    const tbl = TableManager.getTable(tid);
+    const targetScene =
+      (tbl?.sceneId && game.scenes?.get(tbl.sceneId)) ||
+      (String(tid).startsWith("scene:") ? game.scenes?.get(String(tid).slice(6)) : null) ||
+      globalThis.canvas?.scene ||
+      null;
+
+    if (targetScene && targetScene.tokens?.size > 0) {
+      const seenActorIds = new Set();
+      for (const t of targetScene.tokens) {
+        const actor = t.actor;
+        if (!actor || actor.type !== "unit") continue;
+        if (side !== "all" && actor.system.side !== side) continue;
+        if (t.isLinked) {
+          if (seenActorIds.has(actor.id)) continue;
+          seenActorIds.add(actor.id);
         }
+        await actor.resetTurnState({ resetRoundAbilities });
+      }
+      return;
+    }
+
+    // Fallback only if no tokens placed on scene yet (single-table sheet play)
+    if (TableManager.getTablesList().length <= 1) {
+      const units = game.actors.filter(
+        (a) => a.type === "unit" && (side === "all" || a.system.side === side)
+      );
+      for (const u of units) {
+        await u.resetTurnState({ resetRoundAbilities });
       }
     }
+  }
+
+  static #onOpenTableLobby() {
+    TableManagerApp.open();
   }
 
   static async #onOpenRulesJournal() {
@@ -374,31 +504,34 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onSetPhase(event, target) {
+    const tid = this.getActiveTableId();
     const idx = Number(target.dataset.index || 0);
     await BattleTrackerApp.updateState(async (s) => {
       s.phaseIndex = Math.max(0, Math.min(TURN_PHASES.length - 1, idx));
       if (s.phaseIndex === 0) {
-        s.turnStartObjectives = captureSceneObjectivesSnapshot();
+        s.turnStartObjectives = captureSceneObjectivesSnapshot(tid);
       }
-    });
+    }, tid);
   }
 
   static async #onPrevPhase() {
+    const tid = this.getActiveTableId();
     await BattleTrackerApp.updateState(async (s) => {
       s.phaseIndex = Math.max(0, s.phaseIndex - 1);
-    });
+    }, tid);
   }
 
   static async #onNextPhase() {
-    const state = BattleTrackerApp.getState();
+    const tid = this.getActiveTableId();
+    const state = BattleTrackerApp.getState(tid);
     if (state.phaseIndex < TURN_PHASES.length - 1) {
       const nextIdx = state.phaseIndex + 1;
       const nextPhase = TURN_PHASES[nextIdx];
       await BattleTrackerApp.updateState((s) => {
         s.phaseIndex = nextIdx;
-      });
+      }, tid);
       if (state.announcePhases) {
-        await ChatMessage.create({
+        await postTableChatMessage(tid, {
           content: `
             <div class="aos-chat-card">
               <header class="aos-card-header" style="background:${nextPhase.color};">
@@ -413,18 +546,18 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         });
       }
     } else {
-      await BattleTrackerApp.#onEndTurn();
+      await BattleTrackerApp.#onEndTurn.call(this);
     }
   }
 
   static async #onSwitchActiveSide(event, target) {
+    const tid = this.getActiveTableId();
     const side = target.dataset.side;
     if (side !== "attacker" && side !== "defender") return;
     await BattleTrackerApp.updateState((s) => {
       s.activeSide = side;
       if (s.turnInRound === 1 && s.phaseIndex === 0) {
         s.firstTurnSide = side;
-        // Re-evaluate Seizing the Initiative if Round >= 2
         if (s.round >= 2 && s.lastRoundSecondSide === side) {
           s.seizedInitiativeSide = side;
           const opp = side === "attacker" ? "defender" : "attacker";
@@ -435,23 +568,24 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           s.noDrawSideThisRound = null;
         }
       }
-      s.turnStartObjectives = captureSceneObjectivesSnapshot();
-    });
+      s.turnStartObjectives = captureSceneObjectivesSnapshot(tid);
+    }, tid);
   }
 
   static async #onEndTurn() {
-    const state = BattleTrackerApp.getState();
+    const tid = this.getActiveTableId();
+    const state = BattleTrackerApp.getState(tid);
     if (state.turnInRound === 1) {
       const nextSide = state.activeSide === "attacker" ? "defender" : "attacker";
-      const snap = captureSceneObjectivesSnapshot();
+      const snap = captureSceneObjectivesSnapshot(tid);
       await BattleTrackerApp.updateState((s) => {
         s.turnInRound = 2;
         s.activeSide = nextSide;
         s.phaseIndex = 0;
         s.turnStartObjectives = snap;
-      });
-      await BattleTrackerApp.resetUnitsForSide(nextSide);
-      await ChatMessage.create({
+      }, tid);
+      await BattleTrackerApp.resetUnitsForSide(nextSide, { tableId: tid });
+      await postTableChatMessage(tid, {
         content: `
           <div class="aos-chat-card">
             <header class="aos-card-header phase-purple">
@@ -459,7 +593,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
               <h4>輪到【${state.sides[nextSide].label}】開始回合！</h4>
             </header>
             <div class="aos-card-body">
-              <p class="aos-rule-hint">已自動重置 ${state.sides[nextSide].label} 所有單位行動標記，並已記錄回合初目標點控制狀態。</p>
+              <p class="aos-rule-hint">已自動重置本桌 ${state.sides[nextSide].label} 所有單位行動標記，並已記錄回合初目標點控制狀態。</p>
             </div>
           </div>
         `
@@ -474,11 +608,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             : defVp > atkVp
               ? `🏆 【${state.sides.defender.label}】獲勝！`
               : "⚔️ 雙方平手 Draw！";
-        await ChatMessage.create({
+        await postTableChatMessage(tid, {
           content: `
             <div class="aos-chat-card">
               <header class="aos-card-header phase-gold">
-                <span class="phase-tag">先鋒軍第 4 輪結束 · 戰局終結 Battle Complete</span>
+                <span class="phase-tag">先鋒軍第 4 輪結束 · 本桌戰局終結 Battle Complete</span>
                 <h4>${winner}</h4>
               </header>
               <div class="aos-card-body">
@@ -488,19 +622,20 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           `
         });
       } else {
-        await BattleTrackerApp.#advanceToNextRound();
+        await BattleTrackerApp.#advanceToNextRound(tid);
       }
     }
   }
 
   static async #onStartNewRound() {
-    await BattleTrackerApp.#advanceToNextRound();
+    await BattleTrackerApp.#advanceToNextRound(this.getActiveTableId());
   }
 
-  static async #advanceToNextRound() {
+  static async #advanceToNextRound(tableId) {
+    const tid = tableId || TableManager.getUserTableId();
     let newRoundNum = 1;
     let underdogText = "";
-    const snap = captureSceneObjectivesSnapshot();
+    const snap = captureSceneObjectivesSnapshot(tid);
 
     await BattleTrackerApp.updateState((s) => {
       const prevFirst = s.firstTurnSide || "attacker";
@@ -523,11 +658,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         s.underdog === "none"
           ? "雙方 VP 平手（無劣勢方）"
           : `${s.sides[s.underdog].label}（落後 ${Math.abs(s.sides.attacker.vp - s.sides.defender.vp)} VP）`;
-    });
+    }, tid);
 
-    await BattleTrackerApp.resetUnitsForSide("all", { resetRoundAbilities: true });
+    await BattleTrackerApp.resetUnitsForSide("all", { tableId: tid, resetRoundAbilities: true });
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-dark">
@@ -548,7 +683,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onRollPriority() {
-    const state = BattleTrackerApp.getState();
+    const tid = this.getActiveTableId();
+    const state = BattleTrackerApp.getState(tid);
 
     if (state.round === 1) {
       const doPreBattleRoll = await DialogV2.confirm({
@@ -572,7 +708,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       tieNote = `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
     }
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       rolls: [atkRoll, defRoll],
       content: `
         <div class="aos-chat-card">
@@ -590,7 +726,6 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     if (state.round === 1) return;
 
-    // Ask who will take the First Turn in Round 2~4 and auto-detect Seizing the Initiative!
     const otherSide = winnerSide === "attacker" ? "defender" : "attacker";
     const willWinnerSeize = state.lastRoundSecondSide === winnerSide;
     const winnerDeficit = state.sides[otherSide].vp - state.sides[winnerSide].vp;
@@ -625,7 +760,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     });
 
     if (chosenFirst !== "attacker" && chosenFirst !== "defender") return;
-    const snap = captureSceneObjectivesSnapshot();
+    const snap = captureSceneObjectivesSnapshot(tid);
 
     let seizedMsg = "";
     await BattleTrackerApp.updateState((s) => {
@@ -650,9 +785,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         s.seizedInitiativeSide = null;
         s.noDrawSideThisRound = null;
       }
-    });
+    }, tid);
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-dark">
@@ -666,6 +801,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onAdjustVp(event, target) {
+    const tid = this.getActiveTableId();
     const side = target.dataset.side;
     const delta = Number(target.dataset.delta || 0);
     await BattleTrackerApp.updateState((s) => {
@@ -674,14 +810,16 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (s.sides.attacker.vp < s.sides.defender.vp) s.underdog = "attacker";
       else if (s.sides.defender.vp < s.sides.attacker.vp) s.underdog = "defender";
       else s.underdog = "none";
-    });
+    }, tid);
   }
 
-  /**
-   * Scan & update sticky objective control on the active Scene WITHOUT adding VP
-   * (ideal for Round 1 post-deployment control check & turn-start snapshot!).
-   */
   static async #onSyncObjectivesOnly() {
+    const tid = this.getActiveTableId();
+    const tbl = TableManager.getTable(tid);
+    if (tbl?.sceneId && globalThis.canvas?.scene?.id !== tbl.sceneId) {
+      ui.notifications.warn(`請先將畫面切換至【${tbl.name}】綁定的戰場地圖再掃描目標點！`);
+      return;
+    }
     if (!globalThis.canvas?.ready || !canvas.scene) {
       ui.notifications.warn("請先開啟具有目標點的戰場場景 (Scene)！");
       return;
@@ -711,15 +849,17 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     canvas.tokens.placeables.forEach((t) => t.refresh());
     await BattleTrackerApp.updateState((s) => {
       s.turnStartObjectives = snap;
-    });
-    ui.notifications.info(`已更新目標點控制權並設為本回合起始快照（進攻方 ${atk} 座 ／ 防守方 ${def} 座）！`);
+    }, tid);
+    ui.notifications.info(`已更新本桌目標點控制權並設為本回合起始快照（進攻方 ${atk} 座 ／ 防守方 ${def} 座）！`);
   }
 
-  /**
-   * Automatically evaluate all Objective Markers on the active Scene, award Spearhead Primary VP (up to 3 VP),
-   * and report how many enemy-held objectives were captured this turn!
-   */
   static async #onScoreObjectives() {
+    const tid = this.getActiveTableId();
+    const tbl = TableManager.getTable(tid);
+    if (tbl?.sceneId && globalThis.canvas?.scene?.id !== tbl.sceneId) {
+      ui.notifications.warn(`請先切換畫面至【${tbl.name}】的戰場地圖再執行自動計分！`);
+      return;
+    }
     if (!globalThis.canvas?.ready || !canvas.scene) {
       ui.notifications.warn("請先開啟具有目標點的戰場場景 (Scene)！");
       return;
@@ -731,7 +871,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       return;
     }
 
-    const state = BattleTrackerApp.getState();
+    const state = BattleTrackerApp.getState(tid);
     const active = state.activeSide;
     const opp = active === "attacker" ? "defender" : "attacker";
     const startSnap = state.turnStartObjectives || {};
@@ -795,9 +935,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     await BattleTrackerApp.updateState((s) => {
       s.sides[active].vp += vpGained;
-    });
+    }, tid);
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-purple">
@@ -820,19 +960,25 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onSetRealm(event, target) {
+    const tid = this.getActiveTableId();
     const realm = target.value || target.dataset.realm || "aqshy";
     await BattleTrackerApp.updateState((s) => {
       s.realm = realm;
       s.usedTwistIds = [];
       s.activeTwist = null;
-    });
+    }, tid);
   }
 
   static async #onDrawTwist() {
-    const state = BattleTrackerApp.getState();
+    const tid = this.getActiveTableId();
+    const state = BattleTrackerApp.getState(tid);
     const twistDecks = DataPackManager.getActiveTwistDecks();
     const bp = DataPackManager.getActiveBattlepack(state.battlepackId);
-    const realmDef = (bp.realms || []).find((r) => r.id === state.realm) || { label: state.realm, theme: "orange" };
+    const realmDef =
+      (bp.realms || []).find((r) => r.id === state.realm) || {
+        label: state.realm,
+        theme: "orange"
+      };
     const deck = twistDecks[state.realm] ?? twistDecks.aqshy ?? [];
     if (!deck.length) return;
     let available = deck.filter((c) => !state.usedTwistIds.includes(c.id));
@@ -845,7 +991,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       if (available.length === deck.length) s.usedTwistIds = [picked.id];
       else s.usedTwistIds.push(picked.id);
       s.activeTwist = picked;
-    });
+    }, tid);
 
     const headerCls =
       realmDef.theme === "green"
@@ -854,7 +1000,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           ? "phase-purple"
           : "phase-orange";
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header ${headerCls}">
@@ -875,8 +1021,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onDrawTacticsTo3() {
+    const tid = this.getActiveTableId();
     const side = this.viewingHandSide || "attacker";
-    const state = BattleTrackerApp.getState();
+    const state = BattleTrackerApp.getState(tid);
 
     if (state.noDrawSideThisRound === side) {
       const override = await DialogV2.confirm({
@@ -896,7 +1043,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         drawnCards.push(getTacticCardById(nextId, s.battlepackId)?.tacticTitle ?? nextId);
       }
       p.deck = shuffled;
-    });
+    }, tid);
 
     if (drawnCards.length > 0) {
       ui.notifications.info(`已抽取 ${drawnCards.length} 張先鋒軍戰術卡補滿手牌！`);
@@ -906,9 +1053,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onScoreTacticCard(event, target) {
+    const tid = this.getActiveTableId();
     const cardId = target.dataset.cardId;
     const side = this.viewingHandSide || "attacker";
-    const state = BattleTrackerApp.getState();
+    const state = BattleTrackerApp.getState(tid);
     const card = getTacticCardById(cardId, state.battlepackId);
     if (!card) return;
 
@@ -917,9 +1065,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       p.hand = p.hand.filter((id) => id !== cardId);
       p.scored.push(cardId);
       p.vp += 1;
-    });
+    }, tid);
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-purple">
@@ -935,9 +1083,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onUseCommandCard(event, target) {
+    const tid = this.getActiveTableId();
     const cardId = target.dataset.cardId;
     const side = this.viewingHandSide || "attacker";
-    const state = BattleTrackerApp.getState();
+    const state = BattleTrackerApp.getState(tid);
     const card = getTacticCardById(cardId, state.battlepackId);
     if (!card) return;
 
@@ -945,9 +1094,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       const p = s.sides[side];
       p.hand = p.hand.filter((id) => id !== cardId);
       p.discard.push(cardId);
-    });
+    }, tid);
 
-    await ChatMessage.create({
+    await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-orange">
@@ -964,9 +1113,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onDiscardTacticCard(event, target) {
+    const tid = this.getActiveTableId();
     const cardId = target.dataset.cardId;
     const side = this.viewingHandSide || "attacker";
-    const state = BattleTrackerApp.getState();
+    const state = BattleTrackerApp.getState(tid);
 
     if (state.noDrawSideThisRound === side) {
       const override = await DialogV2.confirm({
@@ -981,17 +1131,19 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       const p = s.sides[side];
       p.hand = p.hand.filter((id) => id !== cardId);
       p.discard.push(cardId);
-    });
+    }, tid);
 
     if (card) {
-      await ChatMessage.create({
+      await postTableChatMessage(tid, {
         content: `<div class="aos-chat-card"><div class="aos-card-body" style="padding:6px 10px;font-size:12px;">🗑️ <strong>${state.sides[side].label}</strong> 公開棄置了戰術卡：<strong>#${card.number} ${card.tacticTitle}</strong></div></div>`
       });
     }
   }
 
   static async #onEditSideNames() {
-    const state = BattleTrackerApp.getState();
+    const tid = this.getActiveTableId();
+    const tbl = TableManager.getTable(tid);
+    const state = BattleTrackerApp.getState(tid);
     const users = Array.from(game.users || []);
     const buildUserOpts = (selectedId) =>
       `<option value="">— 未綁定（所有人皆可檢視）—</option>` +
@@ -1002,8 +1154,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         )
         .join("");
 
+    const curAtkUid = state.sides.attacker.userId || tbl?.attackerUserId || "";
+    const curDefUid = state.sides.defender.userId || tbl?.defenderUserId || "";
+
     await DialogV2.prompt({
-      window: { title: "設定雙方名稱與多人連線暗牌保護" },
+      window: { title: `設定【${tbl?.name || tid}】雙方名稱與連線暗牌保護` },
       position: { width: 460 },
       content: `
         <div class="aos-form-grid">
@@ -1012,16 +1167,16 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             <input type="text" name="atkLabel" value="${foundry.utils.escapeHTML(state.sides.attacker.label)}" />
           </div>
           <div class="form-group">
-            <label>🔵 進攻方綁定玩家（用於暗牌保護）</label>
-            <select name="atkUser">${buildUserOpts(state.sides.attacker.userId)}</select>
+            <label>🔵 進攻方綁定玩家（同步至分桌座位與暗牌保護）</label>
+            <select name="atkUser">${buildUserOpts(curAtkUid)}</select>
           </div>
           <div class="form-group">
             <label>🔴 防守方名稱 Defender</label>
             <input type="text" name="defLabel" value="${foundry.utils.escapeHTML(state.sides.defender.label)}" />
           </div>
           <div class="form-group">
-            <label>🔴 防守方綁定玩家（用於暗牌保護）</label>
-            <select name="defUser">${buildUserOpts(state.sides.defender.userId)}</select>
+            <label>🔴 防守方綁定玩家（同步至分桌座位與暗牌保護）</label>
+            <select name="defUser">${buildUserOpts(curDefUid)}</select>
           </div>
           <label style="display:flex;align-items:center;gap:6px;margin-top:4px;">
             <input type="checkbox" name="hideOpponentHand" ${state.hideOpponentHand ? "checked" : ""} />
@@ -1029,7 +1184,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           </label>
           <label style="display:flex;align-items:center;gap:6px;">
             <input type="checkbox" name="announcePhases" ${state.announcePhases ? "checked" : ""} />
-            切換階段時發送聊天室規則提醒
+            切換階段時於本桌戰報發送規則提醒
           </label>
         </div>
       `,
@@ -1037,13 +1192,22 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         label: "儲存設定",
         callback: async (event, button) => {
           const f = button.form.elements;
+          const atkUid = f.atkUser.value || "";
+          const defUid = f.defUser.value || "";
           await BattleTrackerApp.updateState((s) => {
             s.sides.attacker.label = f.atkLabel.value.trim() || "進攻方 Attacker";
-            s.sides.attacker.userId = f.atkUser.value || "";
+            s.sides.attacker.userId = atkUid;
             s.sides.defender.label = f.defLabel.value.trim() || "防守方 Defender";
-            s.sides.defender.userId = f.defUser.value || "";
+            s.sides.defender.userId = defUid;
             s.hideOpponentHand = f.hideOpponentHand.checked;
             s.announcePhases = f.announcePhases.checked;
+          }, tid);
+
+          await TableManager.updateConfig((cfg) => {
+            if (cfg.tables[tid]) {
+              cfg.tables[tid].attackerUserId = atkUid;
+              cfg.tables[tid].defenderUserId = defUid;
+            }
           });
         }
       }
@@ -1051,13 +1215,15 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onResetBattle() {
+    const tid = this.getActiveTableId();
+    const tbl = TableManager.getTable(tid);
     const confirmed = await DialogV2.confirm({
-      window: { title: "重開新先鋒軍戰局 Reset Spearhead Battle" },
-      content: "<p>確定要將戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回目前對戰包的所有 12 張戰術卡與轉折卡嗎？</p>"
+      window: { title: `重置【${tbl?.name || tid}】先鋒軍戰局` },
+      content: `<p>確定要將<strong>【${foundry.utils.escapeHTML(tbl?.name || tid)}】</strong>的戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回 12 張戰術卡與轉折卡嗎？（不會影響其他對戰桌次！）</p>`
     });
     if (!confirmed) return;
 
-    const current = BattleTrackerApp.getState();
+    const current = BattleTrackerApp.getState(tid);
     const base = createInitialBattleState({
       battlepackId: current.battlepackId,
       realm: current.realm,
@@ -1069,14 +1235,14 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     base.sides.attacker.userId = current.sides.attacker.userId || "";
     base.sides.defender.label = current.sides.defender.label;
     base.sides.defender.userId = current.sides.defender.userId || "";
-    base.turnStartObjectives = captureSceneObjectivesSnapshot();
+    base.turnStartObjectives = captureSceneObjectivesSnapshot(tid);
 
     await BattleTrackerApp.updateState((s) => {
       for (const k of Object.keys(s)) delete s[k];
       Object.assign(s, base);
-    });
-    await BattleTrackerApp.resetUnitsForSide("all", { resetRoundAbilities: true });
-    ui.notifications.info("已重置先鋒軍戰局、洗勻雙方 12 張戰術牌庫並重置全軍狀態！");
+    }, tid);
+    await BattleTrackerApp.resetUnitsForSide("all", { tableId: tid, resetRoundAbilities: true });
+    ui.notifications.info(`已重置【${tbl?.name || tid}】戰局、洗勻雙方 12 張戰術牌庫並重置本桌單位狀態！`);
   }
 
   static async #onSelectedTokenAction(event, target) {

@@ -1,5 +1,6 @@
 import { MM_PER_INCH, SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
+import { TableManager } from "./table-manager.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -15,10 +16,10 @@ export const SPEARHEAD_OBJECTIVES_LAYOUT = [
 ];
 
 /**
- * One-click 30" × 22.4" Gridless Scene Generator supporting multi-season Battlepacks & Dais Objective Labels.
+ * One-click 30" × 22.4" Gridless Scene Generator supporting multi-season Battlepacks, Dais Objective Labels & Multi-Table Binding.
  */
 export class BattlefieldGenerator {
-  static async promptCreateScene() {
+  static async promptCreateScene({ defaultTableId = null } = {}) {
     if (!game.user.isGM) {
       ui.notifications.warn("僅限 GM 可建立新戰場場景！");
       return;
@@ -39,15 +40,31 @@ export class BattlefieldGenerator {
       .map((o) => `<option value="${foundry.utils.escapeHTML(o.value)}">${foundry.utils.escapeHTML(o.label)}</option>`)
       .join("");
 
+    const activeTid = defaultTableId || TableManager.getUserTableId();
+    const tables = TableManager.getTablesList();
+    const tableOptionsHtml =
+      tables
+        .map(
+          (t) =>
+            `<option value="${foundry.utils.escapeHTML(t.id)}" ${t.id === activeTid ? "selected" : ""}>🪑 綁定至：${foundry.utils.escapeHTML(t.name)}</option>`
+        )
+        .join("") + `<option value="new">➕ 自動新增一張新對戰桌次並綁定</option>`;
+
     return DialogV2.wait({
       window: {
         title: "一鍵生成先鋒戰棋標準戰場 (30\" × 22.4\")",
         icon: "fa-solid fa-map"
       },
-      position: { width: 510 },
+      position: { width: 520 },
       content: `
         <div class="aos-form-grid">
-          <p class="aos-rule-hint">將自動建立無網格（Gridless, 100px = 1"）、關閉迷霧視線的 <strong>30" × 22.4"</strong> 標準先鋒戰場，自動標示各目標點對應的<strong>祭壇名稱</strong>（方便直接核對戰術卡！），並擺放雙方大型／小型地形！</p>
+          <p class="aos-rule-hint">將自動建立無網格（Gridless, 100px = 1"）、開啟<strong>全玩家獨立進入權限（多桌玩家可同時待在不同地圖互不拉扯）</strong>的 <strong>30" × 22.4"</strong> 標準戰場，並標示各祭壇目標點與地形！</p>
+          <div class="form-group">
+            <label>所屬對戰桌次 Assigned Table（分桌擲骰與戰局獨立）</label>
+            <select name="tableId">
+              ${tableOptionsHtml}
+            </select>
+          </div>
           <div class="form-group">
             <label>戰場名稱 Scene Name</label>
             <input type="text" name="sceneName" value="先鋒標準戰場 (30x22.4)" />
@@ -81,6 +98,7 @@ export class BattlefieldGenerator {
             const f = button.form.elements;
             const [battlepackId, realm] = (f.packRealm.value || "standard::aqshy").split("::");
             await BattlefieldGenerator.generateScene({
+              tableId: f.tableId.value || "table-1",
               sceneName: f.sceneName.value.trim() || "Spearhead Battlefield",
               battlepackId,
               realm,
@@ -98,6 +116,7 @@ export class BattlefieldGenerator {
   }
 
   static async generateScene({
+    tableId = "table-1",
     sceneName = "先鋒軍戰場 Spearhead",
     battlepackId = null,
     realm = "aqshy",
@@ -105,15 +124,22 @@ export class BattlefieldGenerator {
     spawnTerrain = true
   } = {}) {
     const bp = DataPackManager.getActiveBattlepack(battlepackId);
-    const realmDef = (bp.realms || []).find((r) => r.id === realm) || bp.realms?.[0] || { id: realm, mapTheme: "aqshy" };
-    const mapVisualRealm = realmDef.mapTheme === "ghyran" || realm === "ghyran" || realm === "dolorum" ? "ghyran" : "aqshy";
+    const realmDef =
+      (bp.realms || []).find((r) => r.id === realm) ||
+      bp.realms?.[0] || { id: realm, mapTheme: "aqshy" };
+    const mapVisualRealm =
+      realmDef.mapTheme === "ghyran" || realm === "ghyran" || realm === "dolorum"
+        ? "ghyran"
+        : "aqshy";
 
     const ppi = SPEARHEAD_BOARD.pixelsPerInch; // 100 px = 1"
     const widthPx = Math.round(SPEARHEAD_BOARD.widthInches * ppi); // 3000
     const heightPx = Math.round(SPEARHEAD_BOARD.heightInches * ppi); // 2240
     const mapPath = `systems/${SYSTEM_ID}/assets/maps/${mapVisualRealm}-${deployment}.svg`;
 
-    let utilFolder = game.folders.find((f) => f.type === "Actor" && f.name === "先鋒軍戰場物件 (Objectives & Terrain)");
+    let utilFolder = game.folders.find(
+      (f) => f.type === "Actor" && f.name === "先鋒軍戰場物件 (Objectives & Terrain)"
+    );
     if (!utilFolder) {
       utilFolder = await Folder.create({
         name: "先鋒軍戰場物件 (Objectives & Terrain)",
@@ -145,8 +171,6 @@ export class BattlefieldGenerator {
             contestRangeInches: 3
           }
         });
-      } else if (objActor.name !== objName) {
-        await objActor.update({ name: objName, "system.controlledBy": "none" });
       }
       objectiveTokensData.push({
         name: objName,
@@ -171,7 +195,6 @@ export class BattlefieldGenerator {
         { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 4.0, h: 2.2, xIn: 4.5, yIn: 19.4, cover: true, obscuring: false, unstable: true }
       ];
 
-      // Special Mystical Terrain on Ossia central battlefield
       if (realm === "ossia") {
         terrainSpecs.push({
           name: "神秘大型地形：鮮血地穴 (Crypt of Blood · Unholy)",
@@ -221,8 +244,15 @@ export class BattlefieldGenerator {
       }
     }
 
+    const observerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
+    const preTbl = tableId !== "new" ? TableManager.getTable(tableId) : null;
+    const prefix = preTbl ? `[${preTbl.name.split(" (")[0]}] ` : "";
+    const finalSceneName = sceneName.startsWith("[") ? sceneName : `${prefix}${sceneName}`;
+
     const scene = await Scene.create({
-      name: sceneName,
+      name: finalSceneName,
+      navigation: true,
+      ownership: { default: observerLevel },
       width: widthPx,
       height: heightPx,
       padding: 0.05,
@@ -244,17 +274,28 @@ export class BattlefieldGenerator {
 
     await scene.createEmbeddedDocuments("Token", objectiveTokensData);
 
-    // Sync BattleState battlepack, realm & deployment if registered
-    if (game.settings.settings.has(`${SYSTEM_ID}.battleState`)) {
-      const state = foundry.utils.deepClone(game.settings.get(SYSTEM_ID, "battleState"));
-      state.battlepackId = bp.id;
-      state.realm = realm;
-      state.deployment = deployment;
-      await game.settings.set(SYSTEM_ID, "battleState", state);
+    // Bind Scene to Table and grant multi-table navigation visibility
+    const boundTableId = await TableManager.bindSceneToTable(scene, tableId);
+    const boundTbl = TableManager.getTable(boundTableId);
+    if (tableId === "new" && boundTbl) {
+      await scene.update({
+        name: `[${boundTbl.name.split(" (")[0]}] ${sceneName}`
+      });
     }
 
+    // Sync that specific Table's BattleTracker state!
+    const { BattleTrackerApp } = await import("./battle-tracker.mjs");
+    await BattleTrackerApp.updateState((s) => {
+      s.battlepackId = bp.id;
+      s.realm = realm;
+      s.deployment = deployment;
+    }, boundTableId);
+
+    await TableManager.setMyActiveTable(boundTableId, { viewScene: true, notify: false });
     await scene.view();
-    ui.notifications.info(`已建立並開啟先鋒軍戰場【${scene.name}】（30" × 22.4"，5 座祭壇目標點已標記就位）！`);
+    ui.notifications.info(
+      `已建立並綁定【${boundTbl?.name || boundTableId}】戰場地圖「${scene.name}」（全玩家可獨立進入，不拉扯其他桌次）！`
+    );
     return scene;
   }
 }

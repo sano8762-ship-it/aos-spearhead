@@ -1,6 +1,6 @@
 import { SYSTEM_ID } from "../constants.mjs";
 
-const JOURNAL_VERSION = "1.1.0";
+const JOURNAL_VERSION = "1.2.0";
 
 const JOURNAL_CSS_HEADER = `
 <style>
@@ -39,14 +39,14 @@ export function buildCoreRulebookPages() {
         content: `${JOURNAL_CSS_HEADER}
         <div class="aos-j-box">
           <strong>歡迎使用 Foundry VTT v14 先鋒微縮模型戰棋系統！</strong><br/>
-          本系統專為 <strong>30" × 22.4" 無網格（Gridless）</strong>快節奏微縮戰棋設計，所有官方毫米（mm）圓形與橢圓底座皆已自動按 <code>1" = 25.4mm</code> 精準換算為畫布尺寸。
+          本系統專為 <strong>30" × 22.4" 無網格（Gridless）</strong>快節奏微縮戰棋設計，所有官方毫米（mm）圓形與橢圓底座皆已自動按 <code>1" = 25.4mm</code> 精準換算為畫布尺寸，並內建<strong>多桌同時開戰（分桌隔離＋跨桌文字聊天分頁）</strong>機制。
         </div>
 
         <h2>一、開局準備三步驟（左側 Token 工具列）</h2>
         <ol>
-          <li><strong>📦 資料包與軍團匯入管理器</strong>：點擊開啟可載入您的自用擴充模組或本機 <code>.json</code> 合集包，勾選雙方先鋒軍編制即可一鍵匯入單位、武器與技能（同時自動將完整卡牌與陣營規則寫入本「日誌」分頁）。</li>
-          <li><strong>🗺️ 一鍵建立 30"×22.4" 標準戰場</strong>：由防守方選擇戰場環境面與部署地圖（水平／對角線），系統會自動鋪設無網格場景、5 座 40mm 目標點（含 3" 爭奪虛線光環）與 4 塊大型／小型地形。</li>
-          <li><strong>♜ 先鋒軍戰局追蹤面板</strong>：集中管理 4 大戰鬥輪次、先攻擲骰、雙回合抽牌限制提示、劣勢方判定、7 大回合階段、轉折卡與雙方 12 張戰術／指揮雙用途手牌。</li>
+          <li><strong>📦 資料包與軍團匯入管理器</strong>：點擊開啟可載入您的自用擴充模組或本機 <code>.json</code> 合集包，勾選雙方先鋒軍編制即可一鍵匯入單位、武器與技能（多桌同開時亦可選擇掛上 <code>[第 X 桌]</code> 資料夾前綴區分）。</li>
+          <li><strong>🗺️ 一鍵建立 30"×22.4" 標準戰場</strong>：由防守方選擇戰場環境面與部署地圖（水平／對角線），可直接指定綁定至對應對戰桌次（或自動新建一桌並綁定），系統會自動鋪設無網格場景、5 座 40mm 目標點（含 3" 爭奪虛線光環）與 4 塊大型／小型地形。</li>
+          <li><strong>♜ 先鋒軍戰局追蹤面板 &amp; 🪑 分桌對戰大廳</strong>：每張桌次皆擁有獨立的 4 戰鬥輪次、VP 比分、7 大階段與雙用途手牌追蹤狀態，互不干擾。</li>
         </ol>
 
         <h2>二、常用實戰操作與快捷鍵</h2>
@@ -77,7 +77,39 @@ export function buildCoreRulebookPages() {
             </tr>
             <tr>
               <td><strong>多人連線對戰「戰術暗牌保護」</strong></td>
-              <td>在戰局追蹤面板點擊右上角 <strong>⚙️ 設定</strong>，可將進攻方與防守方分別綁定給對應玩家並開啟「隱藏對手手牌」，對戰時彼此只能看到自己的 3 張手牌內容與對手的剩餘手牌張數！</td>
+              <td>在戰局追蹤面板點擊右上角 <strong>⚙️ 設定</strong>（或在<strong>分桌對戰大廳</strong>點擊「入座進攻／入座防守」自動綁定），對戰時彼此只能看到自己的 3 張手牌內容與對手的剩餘手牌張數！</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h2>三、分桌對戰系統與聊天室分頁（多桌同時開戰）</h2>
+        <div class="aos-j-box green">
+          <strong>多桌獨立戰報 ＋ 跨桌大廳聊天：</strong>同一世界可同時開啟第 1 桌、第 2 桌、第 3 桌多場對戰！各桌次地圖的<strong>擲骰結果、音效、浮動通知、武器攻防卡片、技能與階段計分完全隔離不互通</strong>；但所有桌次的玩家仍可透過聊天分頁跨桌純文字閒聊。
+        </div>
+        <table class="aos-j-table">
+          <thead>
+            <tr><th>功能／分頁</th><th>運作規則與快捷指令</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>🪑 分桌對戰大廳</strong></td>
+              <td>點擊左側工具列 <strong>🪑 分桌大廳</strong>（或聊天欄頂端「分桌大廳」按鈕），GM 可新增多張對戰桌次並綁定各自的 30"×22.4" 戰場場景；玩家點擊<strong>「入座進攻／入座防守／觀戰」</strong>即可自動切換至該桌專屬地圖、戰報頻道與戰局追蹤器（不會把其他桌玩家拉走）。</td>
+            </tr>
+            <tr>
+              <td><strong>🎲 本桌戰報 分頁</strong></td>
+              <td>僅顯示<strong>您目前所在桌次地圖</strong>的擲骰、武器攻擊、豁免／守護、技能宣告與本桌對話，徹底屏蔽其他桌次的骰子洗版與擲骰音效。</td>
+            </tr>
+            <tr>
+              <td><strong>💬 跨桌聊天 分頁</strong></td>
+              <td>全伺服器所有桌次玩家互通的<strong>純文字聊天大廳</strong>（不夾雜任何骰子與技能卡片）。若其他分頁有新訊息會自動亮起未讀紅點提醒。</td>
+            </tr>
+            <tr>
+              <td><strong>📋 綜合 分頁（與 GM 👁️ 全桌）</strong></td>
+              <td>「📋 綜合」可同時閱讀<strong>本桌戰報 ＋ 跨桌文字聊天</strong>（仍自動隱藏別桌的擲骰與技能）；GM 另擁有「👁️ 全桌」分頁可一次監看全場所有桌次戰況。</td>
+            </tr>
+            <tr>
+              <td><strong>文字發話切換與指令</strong></td>
+              <td>可點擊分頁下方的<strong>「文字發話」切換鈕</strong>決定打字送往本桌或跨桌；亦可隨時輸入前綴 <code>/g 訊息</code>（或 <code>/all 訊息</code>、<code>/跨桌 訊息</code>）強制發送跨桌文字，或輸入 <code>/t 訊息</code>（<code>/本桌 訊息</code>）發送桌內文字。<strong>任何擲骰與技能卡無論處於哪個分頁，永遠強制鎖定於本桌不外流！</strong></td>
             </tr>
           </tbody>
         </table>`

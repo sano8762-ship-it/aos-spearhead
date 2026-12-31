@@ -17,6 +17,12 @@ import { BattlefieldGenerator } from "./apps/battlefield-generator.mjs";
 import { BattleTrackerApp, createInitialBattleState } from "./apps/battle-tracker.mjs";
 import { DataPackManager } from "./apps/datapack-manager.mjs";
 import { RulesJournalManager } from "./apps/rules-journal.mjs";
+import {
+  createDefaultTablesConfig,
+  TableManager,
+  TableManagerApp
+} from "./apps/table-manager.mjs";
+import { TabbedChatManager } from "./chat/chat-tabs.mjs";
 
 /**
  * Ensure common comparison Handlebars helpers exist across all Foundry VTT v14 configurations.
@@ -47,7 +53,9 @@ Hooks.once("init", () => {
 
   // Expose public API for Companion Data Pack Modules & Macros
   game.aosSpearhead = {
-    openTracker: () => BattleTrackerApp.open(),
+    openTracker: (tableId) => BattleTrackerApp.open(tableId),
+    openTableLobby: () => TableManagerApp.open(),
+    setActiveTable: (tableId, opts) => TableManager.setMyActiveTable(tableId, opts),
     openDataPackManager: () => DataPackManager.open(),
     openRulesJournal: () => RulesJournalManager.ensureCoreRulebook({ openAfter: true }),
     syncRulesJournals: (pack, opts) =>
@@ -114,20 +122,48 @@ Hooks.once("init", () => {
     }
   });
 
-  // Register World Battle State Setting
-  game.settings.register(SYSTEM_ID, "battleState", {
-    name: "Spearhead Battle State",
+  // Register Multi-Table Registry Setting
+  game.settings.register(SYSTEM_ID, "tablesConfig", {
+    name: "Multi-Table Configuration",
     scope: "world",
     config: false,
     type: Object,
-    default: createInitialBattleState(),
+    default: createDefaultTablesConfig(),
+    onChange: () => {
+      TableManagerApp.refreshIfOpen();
+      BattleTrackerApp.refreshIfOpen();
+      TabbedChatManager.refreshAllChatViews();
+    }
+  });
+
+  // Register Per-Table Independent Battle States Dictionary
+  game.settings.register(SYSTEM_ID, "battleStatesByTable", {
+    name: "Spearhead Battle States By Table",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: {
+      "table-1": createInitialBattleState(),
+      "table-2": createInitialBattleState()
+    },
     onChange: () => {
       BattleTrackerApp.refreshIfOpen();
+      TableManagerApp.refreshIfOpen();
     }
+  });
+
+  // Legacy single-table setting preserved for seamless migration
+  game.settings.register(SYSTEM_ID, "battleState", {
+    name: "Spearhead Battle State (Legacy)",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: createInitialBattleState()
   });
 
   registerHandlebarsHelpers();
   TokenAuras.registerHooks();
+  TabbedChatManager.registerHooks();
 
   // Notify companion modules that the API is ready for registration
   Hooks.callAll("aosSpearheadInit", game.aosSpearhead);
@@ -141,6 +177,18 @@ Hooks.on("getSceneControlButtons", (controls) => {
   if (!tokenTools) return;
 
   let nextOrder = Object.keys(tokenTools).length + 10;
+
+  tokenTools.aosTableLobby = {
+    name: "aosTableLobby",
+    title: "AOS_SPEARHEAD.Controls.TableLobby",
+    icon: "fa-solid fa-table-cells-large",
+    order: nextOrder++,
+    button: true,
+    visible: true,
+    onChange: () => {
+      TableManagerApp.open();
+    }
+  };
 
   tokenTools.aosBattleTracker = {
     name: "aosBattleTracker",
@@ -230,6 +278,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
       if (cmd === "forces") DataPackManager.open();
       else if (cmd === "scene") BattlefieldGenerator.promptCreateScene();
       else if (cmd === "tracker") BattleTrackerApp.open();
+      else if (cmd === "tables") TableManagerApp.open();
       else if (cmd === "rules") RulesJournalManager.ensureCoreRulebook({ openAfter: true });
     });
   });
@@ -239,10 +288,17 @@ Hooks.on("controlToken", () => {
   BattleTrackerApp.refreshIfOpen();
 });
 
+Hooks.on("aosTableChanged", () => {
+  BattleTrackerApp.refreshIfOpen();
+});
+
 /* -------------------------------------------- */
 /*  Ready Hook & Socket Listener                */
 /* -------------------------------------------- */
 Hooks.once("ready", async () => {
+  TabbedChatManager.patchChatNotify();
+  TabbedChatManager.refreshAllChatViews();
+
   // Automatically ensure the Core Skirmish Rules & FVTT Operations Guide exists in Journal Entries
   if (game.user.isGM) {
     await RulesJournalManager.ensureCoreRulebook({ forceUpdate: false, openAfter: false });
@@ -251,11 +307,23 @@ Hooks.once("ready", async () => {
   // Let any enabled companion content modules register their data packs & write expansion Journals
   Hooks.callAll("aosSpearheadReady", game.aosSpearhead);
 
-  // Multiplayer non-GM BattleTracker & Chat Resolution updates forwarded to active GM
+  // Multiplayer non-GM Table, BattleTracker & Chat Resolution updates forwarded to active GM
   game.socket?.on(`system.${SYSTEM_ID}`, async (payload) => {
     if (!game.user.isActiveGM) return;
-    if (payload?.type === "updateBattleState" && payload.state) {
-      await game.settings.set(SYSTEM_ID, "battleState", payload.state);
+    if (payload?.type === "updateTablesConfig" && payload.config) {
+      await game.settings.set(SYSTEM_ID, "tablesConfig", payload.config);
+    } else if (payload?.type === "updateTableBattleState" && payload.tableId && payload.state) {
+      const all = foundry.utils.deepClone(
+        game.settings.get(SYSTEM_ID, "battleStatesByTable") || {}
+      );
+      all[payload.tableId] = payload.state;
+      await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
+    } else if (payload?.type === "updateBattleState" && payload.state) {
+      const all = foundry.utils.deepClone(
+        game.settings.get(SYSTEM_ID, "battleStatesByTable") || {}
+      );
+      all["table-1"] = payload.state;
+      await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
     } else if (payload?.type === "markChatCardResolved" && payload.messageId) {
       const msg = game.messages?.get(payload.messageId);
       if (msg && !msg.flags?.[SYSTEM_ID]?.resolved) {
@@ -271,22 +339,25 @@ Hooks.once("ready", async () => {
         <div class="aos-chat-card">
           <header class="aos-card-header phase-gold">
             <span class="phase-tag">歡迎使用 Foundry VTT v14 微縮模型戰棋系統</span>
-            <h4>先鋒戰棋規則系統 (Spearhead Skirmish System)</h4>
+            <h4>先鋒戰棋規則系統 (支援多桌獨立對戰 ＆ 聊天分頁)</h4>
           </header>
           <div class="aos-card-body">
-            <p>快速開局四步驟（核心規則書已自動寫入右側「📖 日誌」分頁！）：</p>
+            <p>快速開局選單（核心規則書已自動寫入右側「📖 日誌」分頁！）：</p>
             <div class="aos-chat-actions" style="flex-direction:column;">
               <button type="button" class="aos-chat-btn" data-aos-quickstart="rules">
-                <i class="fa-solid fa-book-open"></i> 0. 閱讀先鋒戰棋完整規則與 FVTT 操作手冊日誌
+                <i class="fa-solid fa-book-open"></i> 0. 閱讀先鋒戰棋完整規則與分桌操作手冊日誌
+              </button>
+              <button type="button" class="aos-chat-btn" data-aos-quickstart="tables">
+                <i class="fa-solid fa-table-cells-large"></i> 1. 開啟分桌對戰大廳（設定第 1 桌／第 2 桌座位與地圖）
               </button>
               <button type="button" class="aos-chat-btn primary" data-aos-quickstart="forces">
-                <i class="fa-solid fa-boxes-packing"></i> 1. 開啟資料包管理器 (匯入擴充模組或本機 .json 軍團合集)
+                <i class="fa-solid fa-boxes-packing"></i> 2. 開啟資料包管理器 (匯入擴充模組或本機 .json 軍團合集)
               </button>
               <button type="button" class="aos-chat-btn" data-aos-quickstart="scene">
-                <i class="fa-solid fa-map"></i> 2. 一鍵建立 30"×22.4" 無網格標準戰場與 5 座祭壇目標點
+                <i class="fa-solid fa-map"></i> 3. 一鍵建立桌次專屬 30"×22.4" 無網格標準戰場
               </button>
               <button type="button" class="aos-chat-btn" data-aos-quickstart="tracker">
-                <i class="fa-solid fa-chess-rook"></i> 3. 開啟戰局階段、轉折卡與戰術手牌追蹤面板
+                <i class="fa-solid fa-chess-rook"></i> 4. 開啟本桌戰局階段、轉折卡與戰術手牌追蹤面板
               </button>
             </div>
           </div>

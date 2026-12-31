@@ -1,0 +1,94 @@
+<div class="aos-tracker-root">
+  <header class="aos-tracker-top">
+    <div>
+      <strong style="font-size:15px;"><i class="fa-solid fa-table-cells-large"></i> 分桌對戰大廳 (Multi-Table Lobby)</strong>
+      <span class="turn-sub">｜ 您目前所在桌次：<strong>{{myTableName}}</strong></span>
+    </div>
+    <div class="tracker-top-btns">
+      {{#if isGM}}
+        <button type="button" class="aos-sm-btn gold" data-action="createTable">
+          <i class="fa-solid fa-plus"></i> 新增對戰桌次
+        </button>
+      {{/if}}
+    </div>
+  </header>
+
+  <div style="padding:8px 12px;background:#e7decb;border-bottom:1px solid #c6b89b;font-size:12px;color:#3f382e;">
+    <i class="fa-solid fa-shield-halved"></i>
+    <strong>分桌隔離機制已啟用：</strong>每張桌次地圖的<strong>擲骰、攻防卡片、技能與階段公告完全獨立不互通</strong>（不會干擾別桌畫面與音效）；但所有桌次玩家皆可在聊天欄切換至<strong>「💬 跨桌聊天」</strong>分頁自由文字交流！
+  </div>
+
+  <div class="aos-table-list" style="flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;">
+    {{#each tables as |t|}}
+      <section class="aos-section-card" style="padding:10px 12px;border-left:6px solid {{t.color}};{{#if t.isMyTable}}box-shadow:0 0 0 2px #b8860b;{{/if}}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong style="font-size:15px;">🪑 {{t.name}}</strong>
+            {{#if t.isMyTable}}
+              <span class="aos-badge gold">目前所在桌次</span>
+            {{/if}}
+            <span class="w-tag">{{t.battleSummary}}</span>
+          </div>
+
+          <div style="display:flex;gap:5px;align-items:center;">
+            <button type="button" class="aos-sm-btn primary" data-action="switchToTable" data-table-id="{{t.id}}" title="切換我的聊天戰報與畫面至此桌地圖">
+              <i class="fa-solid fa-location-arrow"></i> 進入此桌
+            </button>
+            <button type="button" class="aos-sm-btn purple" data-action="openTableTracker" data-table-id="{{t.id}}" title="開啟此桌專屬戰局追蹤器">
+              <i class="fa-solid fa-chess-rook"></i> 戰局面板
+            </button>
+            {{#if ../isGM}}
+              <button type="button" class="aos-sm-btn" data-action="generateTableScene" data-table-id="{{t.id}}" title="為此桌一鍵生成專屬 30x22.4 戰場地圖">
+                <i class="fa-solid fa-map"></i> 生成地圖
+              </button>
+              <button type="button" class="aos-sm-btn" data-action="renameTable" data-table-id="{{t.id}}" title="重新命名桌次">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+              <button type="button" class="aos-sm-btn danger" data-action="deleteTable" data-table-id="{{t.id}}" title="刪除此桌次">
+                <i class="fa-solid fa-trash"></i>
+              </button>
+            {{/if}}
+          </div>
+        </div>
+
+        <!-- Linked Scene Row -->
+        <div style="margin-top:8px;display:flex;align-items:center;gap:8px;font-size:12.5px;">
+          <span style="font-weight:700;color:#57534e;"><i class="fa-solid fa-map-location-dot"></i> 綁定桌次地圖：</span>
+          {{#if ../isGM}}
+            <select data-table-scene="{{t.id}}" style="flex:1;max-width:340px;height:26px;font-size:12px;">
+              <option value="">— 未綁定場景（請選擇或點右上生成地圖）—</option>
+              {{#each t.scenes as |s|}}
+                <option value="{{s.id}}" {{#if s.selected}}selected{{/if}}>{{s.name}}</option>
+              {{/each}}
+            </select>
+          {{else}}
+            <strong>{{t.sceneName}}</strong>
+          {{/if}}
+        </div>
+
+        <!-- Seats Row -->
+        <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;font-size:12.5px;">
+          <div style="background:#eff6ff;border:1px solid #93c5fd;border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;">
+            <span>🔵 <strong>進攻方：</strong>{{t.attackerName}}</span>
+            <button type="button" class="aos-sm-btn {{#if t.isMeAttacker}}gold{{/if}}" data-action="joinSeat" data-table-id="{{t.id}}" data-seat="{{#if t.isMeAttacker}}leave{{else}}attacker{{/if}}">
+              {{#if t.isMeAttacker}}離開座位{{else}}入座進攻{{/if}}
+            </button>
+          </div>
+
+          <div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;">
+            <span>🔴 <strong>防守方：</strong>{{t.defenderName}}</span>
+            <button type="button" class="aos-sm-btn {{#if t.isMeDefender}}gold{{/if}}" data-action="joinSeat" data-table-id="{{t.id}}" data-seat="{{#if t.isMeDefender}}leave{{else}}defender{{/if}}">
+              {{#if t.isMeDefender}}離開座位{{else}}入座防守{{/if}}
+            </button>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="aos-sm-btn" data-action="joinSeat" data-table-id="{{t.id}}" data-seat="spectator" title="觀戰者：{{t.spectatorsText}}">
+              <i class="fa-solid fa-eye"></i> 觀戰
+            </button>
+          </div>
+        </div>
+      </section>
+    {{/each}}
+  </div>
+</div>

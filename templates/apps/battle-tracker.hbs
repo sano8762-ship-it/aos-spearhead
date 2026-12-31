@@ -1,27 +1,35 @@
 <div class="aos-tracker-root">
-  <!-- Top Battle Round & Priority Bar -->
+  <!-- Top Battle Round, Table Switcher & Priority Bar -->
   <header class="aos-tracker-top">
-    <div class="round-pill">
-      <span class="lbl">戰鬥輪次 BATTLE ROUND</span>
-      <strong>{{state.round}} / {{state.maxRounds}}</strong>
-      <span class="turn-sub">（本輪第 {{state.turnInRound}} / 2 回合）</span>
+    <div class="round-pill" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+      <select name="trackerTableSelect" style="height:24px;font-size:12px;font-weight:800;background:#3a3124;color:#f7e5b7;border:1px solid #c69a39;padding:0 5px;" title="切換檢視與操控的對戰桌次">
+        {{#each allTables as |tb|}}
+          <option value="{{tb.id}}" {{#if tb.selected}}selected{{/if}}>🪑 {{tb.name}}</option>
+        {{/each}}
+      </select>
+      <span class="lbl">輪次</span>
+      <strong>{{state.round}}/{{state.maxRounds}}</strong>
+      <span class="turn-sub">(第 {{state.turnInRound}}/2 回合)</span>
     </div>
 
     <div class="tracker-top-btns">
-      <button type="button" class="aos-sm-btn gold" data-action="rollPriority" title="第2~4輪先攻擲骰（自動偵測雙回合奪取先手禁抽牌規則）">
-        <i class="fa-solid fa-dice"></i> 先攻擲骰
+      <button type="button" class="aos-sm-btn" data-action="openTableLobby" title="開啟分桌對戰大廳（切換座位與桌次地圖）">
+        <i class="fa-solid fa-table-cells-large"></i> 分桌
       </button>
-      <button type="button" class="aos-sm-btn" data-action="startNewRound" title="推進至下一戰鬥輪次並自動判定劣勢方">
+      <button type="button" class="aos-sm-btn gold" data-action="rollPriority" title="第2~4輪先攻擲骰（自動偵測雙回合奪取先手禁抽牌規則）">
+        <i class="fa-solid fa-dice"></i> 先攻
+      </button>
+      <button type="button" class="aos-sm-btn" data-action="startNewRound" title="推進本桌至下一戰鬥輪次並自動判定劣勢方">
         <i class="fa-solid fa-forward-step"></i> 下一輪
       </button>
       <button type="button" class="aos-sm-btn" data-action="openRulesJournal" title="開啟 FVTT 先鋒戰棋核心規則與操作手冊日誌">
-        <i class="fa-solid fa-book-open"></i> 規則日誌
+        <i class="fa-solid fa-book-open"></i> 規則
       </button>
-      <button type="button" class="aos-sm-btn" data-action="editSideNames" title="設定雙方名稱與連線對戰暗牌保護">
+      <button type="button" class="aos-sm-btn" data-action="editSideNames" title="設定本桌雙方名稱與連線對戰暗牌保護">
         <i class="fa-solid fa-gear"></i>
       </button>
-      <button type="button" class="aos-sm-btn danger" data-action="resetBattle" title="重開新戰局">
-        <i class="fa-solid fa-rotate"></i> 重置
+      <button type="button" class="aos-sm-btn danger" data-action="resetBattle" title="僅重置本桌戰局（不影響其他桌）">
+        <i class="fa-solid fa-rotate"></i>
       </button>
     </div>
   </header>

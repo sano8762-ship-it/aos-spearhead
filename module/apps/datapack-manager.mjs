@@ -248,6 +248,12 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
           game.settings.get(SYSTEM_ID, "customDecks")?.tacticDeck?.length)
     );
 
+    const { TableManager } = await import("./table-manager.mjs");
+    const tables = TableManager.getTablesList().map((t) => ({
+      id: t.id,
+      shortName: t.name.split(" (")[0]
+    }));
+
     return {
       ...context,
       totalRegistered: allForces.length,
@@ -259,6 +265,7 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
         enhancementCount: f.enhancementOptions?.length || 0,
         unitNames: f.units.map((u) => u.name).join("、")
       })),
+      tables,
       allianceFilter: this.allianceFilter,
       searchQuery: this.searchQuery,
       hasCustomDecks
@@ -352,7 +359,11 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     }
 
     const sideSelect = this.element.querySelector("select[name='importSide']")?.value || "default";
-    const result = await DataPackManager.importForces(checkedKeys, { overrideSide: sideSelect });
+    const tablePrefix = this.element.querySelector("select[name='importTablePrefix']")?.value || "";
+    const result = await DataPackManager.importForces(checkedKeys, {
+      overrideSide: sideSelect,
+      tablePrefix
+    });
     ui.notifications.info(
       `匯入完成！共建立 ${result.forcesCount} 個陣營資料夾、${result.unitsCount} 支戰爭卷軸單位（並已於「📖 日誌」建立參戰軍團規則卡）。`
     );
@@ -390,7 +401,7 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
    * Instantiate selected force keys as World Folders + Unit Actors with embedded Weapons,
    * Battle Traits, default Regiment Ability & Enhancement, plus a dedicated Force Journal Entry!
    */
-  static async importForces(forceKeys = [], { overrideSide = "default" } = {}) {
+  static async importForces(forceKeys = [], { overrideSide = "default", tablePrefix = "" } = {}) {
     let forcesCount = 0;
     let unitsCount = 0;
 
@@ -398,10 +409,11 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       const pack = DataPackManager.registeredForces.get(key);
       if (!pack) continue;
 
-      let folder = game.folders.find((f) => f.type === "Actor" && f.name === pack.folderName);
+      const targetFolderName = tablePrefix ? `[${tablePrefix}] ${pack.folderName}` : pack.folderName;
+      let folder = game.folders.find((f) => f.type === "Actor" && f.name === targetFolderName);
       if (!folder) {
         folder = await Folder.create({
-          name: pack.folderName,
+          name: targetFolderName,
           type: "Actor",
           color: pack.color
         });
