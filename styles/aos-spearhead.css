@@ -1852,6 +1852,67 @@
   overflow: visible;
 }
 
+/* ---------------- Inline Blue Keyword Highlight & Hover Tooltip ---------------- */
+.aos-kw-ref {
+  display: inline;
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.11);
+  border-bottom: 1.5px dotted #2563eb;
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 700;
+  cursor: help;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
 
+.aos-kw-ref:hover,
+.aos-kw-ref:focus-visible {
+  color: #1e40af;
+  background: rgba(37, 99, 235, 0.22);
+  outline: none;
+}
 
+.aos-card-header .aos-kw-ref,
+.aos-round-hud .aos-kw-ref,
+.aos-phase-reminder .aos-kw-ref,
+.aos-selected-bar .aos-kw-ref {
+  color: #93c5fd;
+  background: rgba(96, 165, 250, 0.16);
+  border-bottom-color: #60a5fa;
+}
 
+[data-kw-tip].aos-badge,
+.ab-kw span[data-kw-tip] {
+  cursor: help;
+}
+
+.aos-kw-tooltip {
+  position: fixed;
+  z-index: 99999;
+  max-width: 320px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  background: rgba(17, 24, 39, 0.96);
+  border: 1.5px solid #60a5fa;
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.aos-kw-tooltip[hidden] {
+  display: none !important;
+}
+
+.aos-kw-tip-title {
+  font-weight: 800;
+  color: #93c5fd;
+  margin-bottom: 3px;
+  font-size: 12.5px;
+}
+
+.aos-kw-tip-body {
+  color: #e2e8f0;
+  font-size: 12px;
+}

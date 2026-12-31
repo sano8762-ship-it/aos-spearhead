@@ -116,7 +116,7 @@
         </button>
       </div>
       <div style="font-size:11.5px;color:#4a4033;padding:4px 8px 0;">
-        <i class="fa-solid fa-circle-info"></i> {{currentPhase.reminder}}
+        <i class="fa-solid fa-circle-info"></i> {{{kwHighlight currentPhase.reminder}}}
       </div>
     </section>
 
@@ -233,7 +233,7 @@
         {{#if state.activeTwist}}
           <div class="active-twist-box">
             <strong>{{state.activeTwist.name}}</strong>
-            <p>{{state.activeTwist.summary}}</p>
+            <p>{{{kwHighlight state.activeTwist.summary}}}</p>
           </div>
         {{else}}
           <p class="aos-empty-hint">本戰鬥輪次尚未抽取轉折卡（點擊右上角「抽取本輪轉折卡」）。</p>
@@ -299,7 +299,7 @@
                 <div class="tactic-half bottom">
                   <div class="half-tag cmd">或棄牌發動指揮 COMMAND · {{c.commandTiming}}</div>
                   <h4>{{c.commandTitle}}</h4>
-                  <p>{{c.commandText}}</p>
+                  <p>{{{kwHighlight c.commandText}}}</p>
                   <div class="cmd-btn-row">
                     <button type="button" class="card-act-btn orange" data-action="useCommandCard" data-card-id="{{c.id}}">
                       <i class="fa-solid fa-bolt"></i> 發動指揮技能

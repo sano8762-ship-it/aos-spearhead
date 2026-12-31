@@ -356,11 +356,11 @@
                 <div class="ab-content">
                   <h4 class="ab-name">{{ab.name}}</h4>
                   {{#if ab.system.oncePerLabel}}<div class="ab-once">{{ab.system.oncePerLabel}}</div>{{/if}}
-                  {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告 Declare：</strong>{{{ab.system.declare}}}</div>{{/if}}
-                  <div class="ab-effect"><strong>效果 Effect：</strong>{{{ab.system.effect}}}</div>
+                  {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告 Declare：</strong>{{{kwHighlight ab.system.declare}}}</div>{{/if}}
+                  <div class="ab-effect"><strong>效果 Effect：</strong>{{{kwHighlight ab.system.effect}}}</div>
                   {{#if ab.system.keywords.length}}
                     <div class="ab-kw">
-                      {{#each ab.system.keywords as |k|}}<span>{{kwZh k}}</span>{{/each}}
+                      {{#each ab.system.keywords as |k|}}<span {{#if (kwTip k)}}data-kw-tip="{{kwTip k}}"{{/if}}>{{kwZh k}}</span>{{/each}}
                     </div>
                   {{/if}}
                 </div>
@@ -400,8 +400,8 @@
                   <div class="ab-content">
                     <h4 class="ab-name">{{ab.name}}</h4>
                     {{#if ab.system.oncePerLabel}}<div class="ab-once">{{ab.system.oncePerLabel}}</div>{{/if}}
-                    {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{ab.system.declare}}}</div>{{/if}}
-                    <div class="ab-effect"><strong>效果：</strong>{{{ab.system.effect}}}</div>
+                    {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{kwHighlight ab.system.declare}}}</div>{{/if}}
+                    <div class="ab-effect"><strong>效果：</strong>{{{kwHighlight ab.system.effect}}}</div>
                   </div>
                 </article>
               {{/each}}
@@ -414,7 +414,7 @@
           <div style="display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
             <label style="margin-right:6px;">關鍵字</label>
             {{#each system.keywords as |k|}}
-              <span class="aos-badge gold">{{kwZh k}}</span>
+              <span class="aos-badge gold" {{#if (kwTip k)}}data-kw-tip="{{kwTip k}}"{{/if}}>{{kwZh k}}</span>
             {{/each}}
           </div>
           <input type="text" name="keywordsInput" value="{{keywordsString}}" placeholder="輸入關鍵字（例如：步兵, 英雄, 飛行, 增援；支援中英文逗號分隔）" />

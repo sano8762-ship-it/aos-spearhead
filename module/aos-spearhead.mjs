@@ -1,4 +1,9 @@
 import { formatKeywordZh, registerKeywordTranslations, SYSTEM_ID } from "./constants.mjs";
+import {
+  getKeywordDescription,
+  highlightKeywordsInHtml,
+  KeywordTooltips
+} from "./utils/keyword-tooltips.mjs";
 import { ObjectiveDataModel, TerrainDataModel, UnitDataModel } from "./data/actor-models.mjs";
 import {
   AbilityDataModel,
@@ -41,7 +46,9 @@ function registerHandlebarsHelpers() {
     lte: (a, b) => Number(a) <= Number(b),
     and: (a, b) => Boolean(a && b),
     or: (a, b) => Boolean(a || b),
-    kwZh: (k) => formatKeywordZh(k)
+    kwZh: (k) => formatKeywordZh(k),
+    kwTip: (k) => getKeywordDescription(k),
+    kwHighlight: (html) => new Handlebars.SafeString(highlightKeywordsInHtml(html))
   };
   for (const [name, fn] of Object.entries(helpers)) {
     if (!Handlebars.helpers[name]) {
@@ -75,7 +82,8 @@ Hooks.once("init", () => {
     toggleCombatAuras: () => TokenAuras.toggleGlobalCombatRange(),
     toggleMoveLimit: () => TokenMoveLimiter.toggleEnforcement(),
     registerKeywordTranslations: (map) => registerKeywordTranslations(map),
-    formatKeywordZh: (k) => formatKeywordZh(k)
+    formatKeywordZh: (k) => formatKeywordZh(k),
+    registerKeywordGlossary: (entries) => KeywordTooltips.registerGlossary(entries)
   };
 
   // Document & Canvas Placeable Classes
@@ -186,12 +194,32 @@ Hooks.once("init", () => {
   });
 
   registerHandlebarsHelpers();
+  KeywordTooltips.register();
   TokenAuras.registerHooks();
   DeploymentOverlay.registerHooks();
   TokenMoveLimiter.registerHooks();
   SquadDropManager.registerHooks();
   TabbedChatManager.registerHooks();
   RoundPhaseHud.registerHooks();
+
+  // Auto-highlight keywords in Rules Journals & Chat rule cards (Twist, Tactic, Abilities, etc.)
+  const decorateJournal = (_app, html) => {
+    const el = html instanceof HTMLElement ? html : html?.[0];
+    if (!el) return;
+    el.querySelectorAll(".journal-page-content, .aos-j-box, .aos-j-table").forEach((node) => {
+      KeywordTooltips.decorateElement(node);
+    });
+  };
+  Hooks.on("renderJournalEntryPageTextSheet", decorateJournal);
+  Hooks.on("renderJournalPageSheet", decorateJournal);
+  Hooks.on("renderJournalTextPageSheet", decorateJournal);
+  Hooks.on("renderChatMessageHTML", (_msg, html) => {
+    const el = html instanceof HTMLElement ? html : html?.[0];
+    if (!el) return;
+    el.querySelectorAll(".aos-card-body, .active-twist-box, .aos-ability-block").forEach((node) => {
+      KeywordTooltips.decorateElement(node);
+    });
+  });
 
   // Notify companion modules that the API is ready for registration
   Hooks.callAll("aosSpearheadInit", game.aosSpearhead);

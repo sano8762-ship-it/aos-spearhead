@@ -1,4 +1,5 @@
 import { formatKeywordZh } from "../constants.mjs";
+import { getKeywordDescription, highlightKeywordsInHtml } from "../utils/keyword-tooltips.mjs";
 import { AttackFlow } from "../dice/attack-flow.mjs";
 
 /**
@@ -55,7 +56,15 @@ export class AosItem extends foundry.documents.Item {
     }
 
     const keywordsHTML = this.system.keywords?.length
-      ? `<div class="aos-card-keywords">${this.system.keywords.map((k) => `<span>${formatKeywordZh(k)}</span>`).join("")}</div>`
+      ? `<div class="aos-card-keywords">${this.system.keywords
+          .map((k) => {
+            const tip = getKeywordDescription(k);
+            const tipAttr = tip
+              ? ` data-kw-tip="${String(tip).replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}"`
+              : "";
+            return `<span${tipAttr}>${formatKeywordZh(k)}</span>`;
+          })
+          .join("")}</div>`
       : "";
 
     await ChatMessage.create({
@@ -70,8 +79,8 @@ export class AosItem extends foundry.documents.Item {
           <div class="aos-card-body">
             ${this.system.oncePerLabel ? `<p class="aos-once-tag">${this.system.oncePerLabel}</p>` : ""}
             ${rollSection}
-            ${this.system.declare ? `<div class="aos-ability-block"><strong>宣告 Declare：</strong>${this.system.declare}</div>` : ""}
-            <div class="aos-ability-block"><strong>效果 Effect：</strong>${this.system.effect || "—"}</div>
+            ${this.system.declare ? `<div class="aos-ability-block"><strong>宣告 Declare：</strong>${highlightKeywordsInHtml(this.system.declare)}</div>` : ""}
+            <div class="aos-ability-block"><strong>效果 Effect：</strong>${highlightKeywordsInHtml(this.system.effect || "—")}</div>
             ${keywordsHTML}
           </div>
         </div>
