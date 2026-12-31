@@ -1,0 +1,203 @@
+<div class="aos-tracker-root">
+  <!-- Top Battle Round & Priority Bar -->
+  <header class="aos-tracker-top">
+    <div class="round-pill">
+      <span class="lbl">戰鬥輪次 BATTLE ROUND</span>
+      <strong>{{state.round}} / {{state.maxRounds}}</strong>
+      <span class="turn-sub">（本輪第 {{state.turnInRound}} / 2 回合）</span>
+    </div>
+
+    <div class="tracker-top-btns">
+      <button type="button" class="aos-sm-btn gold" data-action="rollPriority" title="雙方擲 1D6 爭奪本輪先攻權">
+        <i class="fa-solid fa-dice"></i> 先攻擲骰
+      </button>
+      <button type="button" class="aos-sm-btn" data-action="startNewRound" title="推進至下一戰鬥輪次並自動判定劣勢方">
+        <i class="fa-solid fa-forward-step"></i> 下一輪
+      </button>
+      <button type="button" class="aos-sm-btn" data-action="editSideNames" title="設定雙方名稱">
+        <i class="fa-solid fa-gear"></i>
+      </button>
+      <button type="button" class="aos-sm-btn danger" data-action="resetBattle" title="重開新戰局">
+        <i class="fa-solid fa-rotate"></i> 重置
+      </button>
+    </div>
+  </header>
+
+  <div class="aos-tracker-scroll">
+    <!-- Scoreboard & Active Turn Switcher -->
+    <section class="aos-scoreboard">
+      <div class="score-card attacker {{#if isAttackerActive}}active-turn{{/if}}">
+        <div class="side-head">
+          <button type="button" class="side-pick-btn" data-action="switchActiveSide" data-side="attacker">
+            🔵 {{state.sides.attacker.label}}
+            {{#if isAttackerActive}}<span class="turn-tag">行動中</span>{{/if}}
+          </button>
+        </div>
+        <div class="vp-row">
+          <button type="button" class="vp-btn" data-action="adjustVp" data-side="attacker" data-delta="-1">-</button>
+          <div class="vp-num">{{state.sides.attacker.vp}} <small>VP</small></div>
+          <button type="button" class="vp-btn" data-action="adjustVp" data-side="attacker" data-delta="1">+</button>
+        </div>
+      </div>
+
+      <div class="score-vs">
+        <div class="underdog-chip" title="每輪開始時 VP 較低者成為劣勢方">
+          劣勢方 Underdog<br /><strong>{{underdogLabel}}</strong>
+        </div>
+        <button type="button" class="aos-score-obj-btn" data-action="scoreObjectives" title="自動掃描場上 5 個目標點 3&quot; 內控制分並結算當前行動方主要計分 (最多 +3 VP)">
+          <i class="fa-solid fa-flag"></i> 自動結算目標計分
+        </button>
+      </div>
+
+      <div class="score-card defender {{#unless isAttackerActive}}active-turn{{/unless}}">
+        <div class="side-head">
+          <button type="button" class="side-pick-btn" data-action="switchActiveSide" data-side="defender">
+            🔴 {{state.sides.defender.label}}
+            {{#unless isAttackerActive}}<span class="turn-tag">行動中</span>{{/unless}}
+          </button>
+        </div>
+        <div class="vp-row">
+          <button type="button" class="vp-btn" data-action="adjustVp" data-side="defender" data-delta="-1">-</button>
+          <div class="vp-num">{{state.sides.defender.vp}} <small>VP</small></div>
+          <button type="button" class="vp-btn" data-action="adjustVp" data-side="defender" data-delta="1">+</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7-Phase Progress Strip -->
+    <section class="aos-phase-panel">
+      <div class="phase-strip">
+        {{#each phases as |p|}}
+          <button
+            type="button"
+            class="phase-step {{#if p.isActive}}active{{/if}} {{#if p.isDone}}done{{/if}}"
+            style="--phase-color: {{p.color}};"
+            data-action="setPhase"
+            data-index="{{p.index}}"
+            title="{{p.label}}"
+          >
+            <i class="{{p.icon}}"></i>
+            <span>{{p.short}}</span>
+          </button>
+        {{/each}}
+      </div>
+
+      <div class="phase-nav-row">
+        <button type="button" class="aos-sm-btn" data-action="prevPhase">
+          <i class="fa-solid fa-chevron-left"></i> 上一階段
+        </button>
+        <div class="current-phase-banner" style="background: {{currentPhase.color}};">
+          {{activeSideLabel}} — {{currentPhase.label}}
+        </div>
+        <button type="button" class="aos-sm-btn primary" data-action="nextPhase">
+          下一階段 <i class="fa-solid fa-chevron-right"></i>
+        </button>
+        <button type="button" class="aos-sm-btn purple" data-action="endTurn">
+          結束本方回合 <i class="fa-solid fa-check"></i>
+        </button>
+      </div>
+    </section>
+
+    <!-- Selected Canvas Unit Quick Bar -->
+    <section class="aos-selected-bar">
+      {{#if controlledUnit}}
+        <div class="sel-info">
+          <strong><i class="fa-solid fa-crosshairs"></i> 已選取：{{controlledUnit.name}}</strong>
+          <span>生命 {{controlledUnit.system.health.value}}/{{controlledUnit.system.health.max}} ｜ 模型 {{controlledUnit.system.models.value}} ｜ 控制 {{controlledUnit.system.totalControlScore}}</span>
+        </div>
+        <div class="sel-actions">
+          <button type="button" data-action="selectedTokenAction" data-act="move">移動 {{controlledUnit.system.move}}"</button>
+          <button type="button" data-action="selectedTokenAction" data-act="run">奔跑 +D6"</button>
+          <button type="button" data-action="selectedTokenAction" data-act="retreat">撤退</button>
+          <button type="button" class="orange" data-action="selectedTokenAction" data-act="charge">衝鋒 2D6"</button>
+          <button type="button" class="red" data-action="selectedTokenAction" data-act="fight">近戰 3"</button>
+          <button type="button" class="dark" data-action="selectedTokenAction" data-act="sheet">卷軸</button>
+        </div>
+      {{else}}
+        <span class="aos-empty-hint" style="padding:2px 0;">提示：在戰場點選任一單位 Token，可在此快速觸發移動、奔跑、衝鋒與開啟卷軸。</span>
+      {{/if}}
+    </section>
+
+    <!-- Realm Twist Card Box -->
+    <section class="aos-section-card twist-section">
+      <div class="aos-section-header {{#if (eq state.realm 'ghyran')}}green{{else}}orange{{/if}}">
+        <h3><i class="fa-solid fa-hurricane"></i> 界域轉折卡 Twist Card</h3>
+        <div class="header-btn-group">
+          <button type="button" class="aos-add-btn {{#if (eq state.realm 'aqshy')}}active{{/if}}" data-action="setRealm" data-realm="aqshy">
+            🔥 熔岩戰場 A
+          </button>
+          <button type="button" class="aos-add-btn {{#if (eq state.realm 'ghyran')}}active{{/if}}" data-action="setRealm" data-realm="ghyran">
+            🌿 翡翠戰場 B
+          </button>
+          <button type="button" class="aos-add-btn gold" data-action="drawTwist">
+            <i class="fa-solid fa-wand-sparkles"></i> 抽取本輪轉折卡
+          </button>
+        </div>
+      </div>
+      <div style="padding:10px;">
+        {{#if state.activeTwist}}
+          <div class="active-twist-box">
+            <strong>{{state.activeTwist.name}}</strong>
+            <p>{{state.activeTwist.summary}}</p>
+          </div>
+        {{else}}
+          <p class="aos-empty-hint">本戰鬥輪次尚未抽取轉折卡（點擊右上角「抽取本輪轉折卡」）。</p>
+        {{/if}}
+      </div>
+    </section>
+
+    <!-- Dual-Use Battle Tactic & Command Hand Manager -->
+    <section class="aos-section-card tactic-section">
+      <div class="aos-section-header purple">
+        <h3><i class="fa-solid fa-layer-group"></i> 先鋒軍戰術與指揮手牌 (上限 3 張)</h3>
+        <div class="header-btn-group">
+          <button type="button" class="aos-add-btn {{#if viewingAttackerHand}}gold{{/if}}" data-action="viewHand" data-side="attacker">
+            🔵 {{state.sides.attacker.label}} ({{state.sides.attacker.hand.length}}/3)
+          </button>
+          <button type="button" class="aos-add-btn {{#unless viewingAttackerHand}}gold{{/unless}}" data-action="viewHand" data-side="defender">
+            🔴 {{state.sides.defender.label}} ({{state.sides.defender.hand.length}}/3)
+          </button>
+        </div>
+      </div>
+
+      <div style="padding:10px;">
+        <div class="hand-toolbar">
+          <span>牌庫剩餘：<b>{{deckRemaining}}</b> 張 ｜ 已計分：<b>{{scoredCount}}</b> ｜ 棄牌堆：<b>{{discardCount}}</b></span>
+          <button type="button" class="aos-primary-btn sm" data-action="drawTacticsTo3">
+            <i class="fa-solid fa-hand-holding-medical"></i> 抽牌補滿至 3 張 (Draw to 3)
+          </button>
+        </div>
+
+        <div class="tactic-hand-grid">
+          {{#each handCards as |c|}}
+            <article class="tactic-dual-card">
+              <div class="tactic-half top">
+                <div class="half-tag">戰術計分 BATTLE TACTIC (#{{c.number}})</div>
+                <h4>{{c.tacticTitle}}</h4>
+                <p>{{c.tacticText}}</p>
+                <button type="button" class="card-act-btn purple" data-action="scoreTacticCard" data-card-id="{{c.id}}">
+                  <i class="fa-solid fa-trophy"></i> 達成戰術 (+1 VP)
+                </button>
+              </div>
+              <div class="tactic-half bottom">
+                <div class="half-tag cmd">或棄牌發動指揮 COMMAND · {{c.commandTiming}}</div>
+                <h4>{{c.commandTitle}}</h4>
+                <p>{{c.commandText}}</p>
+                <div class="cmd-btn-row">
+                  <button type="button" class="card-act-btn orange" data-action="useCommandCard" data-card-id="{{c.id}}">
+                    <i class="fa-solid fa-bolt"></i> 發動指揮技能
+                  </button>
+                  <button type="button" class="card-act-btn subtle" data-action="discardTacticCard" data-card-id="{{c.id}}" title="於輪次開始時免費棄置以重抽">
+                    <i class="fa-solid fa-trash-can"></i> 棄牌
+                  </button>
+                </div>
+              </div>
+            </article>
+          {{else}}
+            <p class="aos-empty-hint" style="grid-column: 1 / -1;">目前手牌為空，請點擊「抽牌補滿至 3 張」。</p>
+          {{/each}}
+        </div>
+      </div>
+    </section>
+  </div>
+</div>

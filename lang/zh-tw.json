@@ -1,0 +1,52 @@
+{
+  "TYPES": {
+    "Actor": {
+      "unit": "戰棋單位卷軸 (Unit Scroll)",
+      "objective": "戰場目標點 (Objective Marker)",
+      "terrain": "戰場地形 (Terrain Feature)"
+    },
+    "Item": {
+      "weapon": "武器 (Weapon)",
+      "ability": "技能 / 強化 (Ability / Enhancement)",
+      "tacticCard": "戰術與指揮卡 (Battle Tactic Card)",
+      "twistCard": "戰場轉折卡 (Twist Card)"
+    }
+  },
+  "AOS_SPEARHEAD": {
+    "SystemTitle": "先鋒戰棋系統 (Spearhead Skirmish Wargame System)",
+    "Characteristics": {
+      "Move": "移動 Move",
+      "Health": "生命 Health",
+      "Save": "豁免 Save",
+      "Control": "控制 Control",
+      "Ward": "守護 Ward",
+      "Models": "模型數 Models",
+      "WoundsPerModel": "每模型生命 Wounds/Model",
+      "TotalControl": "總控制分 Total Control"
+    },
+    "Weapon": {
+      "Melee": "近戰武器 Melee Weapons",
+      "Ranged": "遠程武器 Ranged Weapons",
+      "Range": "射程 Rng",
+      "Attacks": "攻擊 Atk",
+      "Hit": "命中 Hit",
+      "Wound": "造傷 Wnd",
+      "Rend": "穿甲 Rnd",
+      "Damage": "傷害 Dmg",
+      "Abilities": "武器特效 Weapon Abilities"
+    },
+    "Tabs": {
+      "Warscroll": "單位卷軸 Unit Scroll",
+      "Abilities": "技能與強化 Abilities",
+      "BaseAndAuras": "底盤與光環 Base & Auras",
+      "Notes": "備註與匯入 Notes & JSON"
+    },
+    "Controls": {
+      "BattleTracker": "開啟先鋒戰局追蹤面板 (Battle Tracker)",
+      "ToggleCombatAuras": "切換全場 3\" 近戰範圍光環 (Toggle 3\" Combat Range)",
+      "MeasureBaseToBase": "測量選取與目標底盤邊緣距離 (Base-to-Base Distance)",
+      "GenerateBattlefield": "一鍵生成 30\"×22.4\" 標準無網格戰場",
+      "DataPackManager": "資料包與軍團匯入管理器 (Data Pack Manager)"
+    }
+  }
+}

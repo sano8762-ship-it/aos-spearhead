@@ -1,0 +1,200 @@
+<div class="aos-item-root">
+  <header class="aos-simple-header">
+    <img src="{{item.img}}" alt="{{item.name}}" data-action="editImage" data-edit="img" />
+    <div style="flex:1;">
+      <input class="aos-unit-name" type="text" name="name" value="{{item.name}}" placeholder="名稱 Name" />
+      <div class="aos-item-type-tag">
+        {{#if isWeapon}}武器檔案 Weapon Profile{{/if}}
+        {{#if isAbility}}戰爭卷軸技能 / 強化 Ability{{/if}}
+        {{#if isTacticCard}}先鋒軍戰術與指揮卡 Battle Tactic Card{{/if}}
+        {{#if isTwistCard}}界域轉折卡 Twist Card{{/if}}
+      </div>
+    </div>
+  </header>
+
+  <div class="aos-item-body">
+    {{#if isWeapon}}
+      <div class="aos-form-grid two-col">
+        <div class="form-group">
+          <label>武器類型 Weapon Type</label>
+          <select name="system.weaponType">
+            {{selectOptions weaponTypes selected=system.weaponType}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>射程 / 近戰距離 Range (英吋)</label>
+          <input type="number" name="system.range" value="{{system.range}}" min="1" step="0.5" />
+        </div>
+        <div class="form-group">
+          <label>每模型攻擊次數 Attacks (如 3 或 2d6)</label>
+          <input type="text" name="system.attacks" value="{{system.attacks}}" />
+        </div>
+        <div class="form-group">
+          <label>裝備此武器的模型數 Equipped Models</label>
+          <input type="number" name="system.equippedModels" value="{{system.equippedModels}}" min="1" />
+        </div>
+        <div class="form-group">
+          <label>命中門檻 Hit</label>
+          <select name="system.hit">
+            {{selectOptions rollTargetChoices selected=system.hit}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>造傷門檻 Wound</label>
+          <select name="system.wound">
+            {{selectOptions rollTargetChoices selected=system.wound}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>穿甲值 Rend (0 代表 -)</label>
+          <input type="number" name="system.rend" value="{{system.rend}}" min="0" max="6" />
+        </div>
+        <div class="form-group">
+          <label>傷害值 Damage (如 1, 2, d3, d6)</label>
+          <input type="text" name="system.damage" value="{{system.damage}}" />
+        </div>
+      </div>
+
+      <h4 style="margin:14px 0 6px;">AoS 第 4 版通用武器特效 Universal Weapon Abilities</h4>
+      <div class="aos-checkbox-grid">
+        <label><input type="checkbox" name="system.hasChampionBonus" {{checked system.hasChampionBonus}} /> <strong>冠軍加成 Champion：</strong>總攻擊次數額外 +1</label>
+        <label><input type="checkbox" name="system.abilities.crit2Hits" {{checked system.abilities.crit2Hits}} /> <strong>暴擊(雙重命中) Crit (2 Hits)：</strong>未修正 6 造成 2 次命中</label>
+        <label><input type="checkbox" name="system.abilities.critAutoWound" {{checked system.abilities.critAutoWound}} /> <strong>暴擊(自動造傷) Crit (Auto-wound)：</strong>未修正 6 直接成功造傷</label>
+        <label><input type="checkbox" name="system.abilities.critMortal" {{checked system.abilities.critMortal}} /> <strong>暴擊(致命傷) Crit (Mortal)：</strong>未修正 6 直接造成等於傷害值的致命傷</label>
+        <label><input type="checkbox" name="system.abilities.chargePlusDamage" {{checked system.abilities.chargePlusDamage}} /> <strong>衝鋒(+1傷害) Charge (+1 Damage)：</strong>本回合衝鋒時傷害 +1</label>
+        <label><input type="checkbox" name="system.abilities.companion" {{checked system.abilities.companion}} /> <strong>夥伴武器 Companion：</strong>不受友方增益影響攻擊與命中</label>
+        <label><input type="checkbox" name="system.abilities.shootInCombat" {{checked system.abilities.shootInCombat}} /> <strong>近戰射擊 Shoot in Combat：</strong>處於近戰時仍可射擊</label>
+      </div>
+
+      <div class="aos-form-grid two-col" style="margin-top:10px;">
+        <div class="form-group">
+          <label>反制關鍵字 Anti-X (+1 Rend)</label>
+          <input type="text" name="system.abilities.antiKeyword" value="{{system.abilities.antiKeyword}}" placeholder="如 INFANTRY, CAVALRY, HERO, CHARGE" />
+        </div>
+        <div class="form-group">
+          <label>其他特殊規則文字</label>
+          <input type="text" name="system.abilities.customAbility" value="{{system.abilities.customAbility}}" placeholder="選填備註" />
+        </div>
+      </div>
+
+    {{else if isAbility}}
+      <div class="aos-form-grid two-col">
+        <div class="form-group">
+          <label>技能類別 Category</label>
+          <select name="system.category">
+            {{selectOptions abilityCategories selected=system.category}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>發動階段 Timing</label>
+          <select name="system.timing">
+            {{#each abilityTimings as |cfg key|}}
+              <option value="{{key}}" {{#if (eq ../system.timing key)}}selected{{/if}}>{{cfg.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>卷軸色標條 Color Bar</label>
+          <select name="system.colorCode">
+            {{#each abilityColors as |cfg key|}}
+              <option value="{{key}}" {{#if (eq ../system.colorCode key)}}selected{{/if}}>{{cfg.label}}</option>
+            {{/each}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>次數限制 Frequency Limit</label>
+          <select name="system.oncePer">
+            {{selectOptions oncePerOptions selected=system.oncePer}}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>自訂階段說明 (如：你的英雄階段 Your Hero Phase)</label>
+          <input type="text" name="system.timingDetail" value="{{system.timingDetail}}" placeholder="留空則使用預設階段名稱" />
+        </div>
+        <div class="form-group">
+          <label>關鍵字 Keywords (逗號分隔)</label>
+          <input type="text" name="keywordsInput" value="{{keywordsString}}" placeholder="SPELL, PRAYER, RAMPAGE, CORE" />
+        </div>
+        <div class="form-group">
+          <label>附加檢定擲骰公式 (如法術 2d6、祈禱 1d6)</label>
+          <input type="text" name="system.rollFormula" value="{{system.rollFormula}}" placeholder="選填，如 2d6" />
+        </div>
+        <div class="form-group">
+          <label>檢定成功門檻 Target Value (如 7 代表 7+)</label>
+          <input type="number" name="system.targetRoll" value="{{system.targetRoll}}" min="0" />
+        </div>
+      </div>
+
+      <div class="form-group" style="margin-top:10px;">
+        <label>宣告條件 Declare (支援 HTML)</label>
+        <textarea name="system.declare" rows="3" placeholder="挑選一個可見的敵方單位...">{{system.declare}}</textarea>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label>技能效果 Effect (支援 HTML)</label>
+        <textarea name="system.effect" rows="5" placeholder="擲一顆 D3，在 2+ 時造成等量致命傷...">{{system.effect}}</textarea>
+      </div>
+
+      <div style="margin-top:10px;">
+        <button type="button" class="aos-primary-btn" data-action="postCard">
+          <i class="fa-solid fa-comment-dots"></i> 測試發動並送出至聊天室
+        </button>
+      </div>
+
+    {{else if isTacticCard}}
+      <div class="aos-form-grid two-col">
+        <div class="form-group">
+          <label>卡號 Card #</label>
+          <input type="number" name="system.cardNumber" value="{{system.cardNumber}}" min="1" />
+        </div>
+        <div class="form-group">
+          <label>戰術勝利點 VP</label>
+          <input type="number" name="system.vpValue" value="{{system.vpValue}}" min="1" />
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label>上半部：戰術名稱 Battle Tactic Title</label>
+        <input type="text" name="system.tacticTitle" value="{{system.tacticTitle}}" />
+      </div>
+      <div class="form-group">
+        <label>戰術計分條件 Battle Tactic</label>
+        <textarea name="system.tacticText" rows="3">{{system.tacticText}}</textarea>
+      </div>
+      <hr />
+      <div class="form-group">
+        <label>下半部：指揮技能名稱 Command Title</label>
+        <input type="text" name="system.commandTitle" value="{{system.commandTitle}}" />
+      </div>
+      <div class="form-group">
+        <label>指揮技能發動時機 Timing</label>
+        <input type="text" name="system.commandTiming" value="{{system.commandTiming}}" />
+      </div>
+      <div class="form-group">
+        <label>指揮技能效果 Command Effect</label>
+        <textarea name="system.commandText" rows="3">{{system.commandText}}</textarea>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button type="button" class="aos-primary-btn" data-action="postCard" data-mode="tactic">達成戰術 (+VP)</button>
+        <button type="button" class="aos-add-btn dark" data-action="postCard" data-mode="command">棄牌發動指揮技能</button>
+      </div>
+
+    {{else if isTwistCard}}
+      <div class="form-group">
+        <label>所屬界域 Realm</label>
+        <select name="system.realm">
+          {{selectOptions realmChoices selected=system.realm}}
+        </select>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label>全場轉折規則 Twist Effect</label>
+        <textarea name="system.effect" rows="4">{{system.effect}}</textarea>
+      </div>
+      <div class="form-group" style="margin-top:8px;">
+        <label>劣勢方額外加成 Underdog Bonus</label>
+        <input type="text" name="system.underdogBonus" value="{{system.underdogBonus}}" />
+      </div>
+      <div style="margin-top:10px;">
+        <button type="button" class="aos-primary-btn" data-action="postCard">發送轉折卡至聊天室</button>
+      </div>
+    {{/if}}
+  </div>
+</div>

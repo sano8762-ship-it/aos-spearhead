@@ -1,0 +1,52 @@
+{
+  "TYPES": {
+    "Actor": {
+      "unit": "Unit Scroll (戰棋單位卷軸)",
+      "objective": "Objective Marker (戰場目標點)",
+      "terrain": "Terrain Feature (戰場地形)"
+    },
+    "Item": {
+      "weapon": "Weapon (武器)",
+      "ability": "Ability / Enhancement (技能 / 強化)",
+      "tacticCard": "Battle Tactic Card (戰術與指揮卡)",
+      "twistCard": "Twist Card (戰場轉折卡)"
+    }
+  },
+  "AOS_SPEARHEAD": {
+    "SystemTitle": "Spearhead Skirmish Wargame System (先鋒戰棋系統)",
+    "Characteristics": {
+      "Move": "Move (移動)",
+      "Health": "Health (生命)",
+      "Save": "Save (豁免)",
+      "Control": "Control (控制)",
+      "Ward": "Ward (守護)",
+      "Models": "Models (模型數)",
+      "WoundsPerModel": "Wounds/Model (每模型生命)",
+      "TotalControl": "Total Control (總控制分)"
+    },
+    "Weapon": {
+      "Melee": "Melee Weapons (近戰武器)",
+      "Ranged": "Ranged Weapons (遠程武器)",
+      "Range": "Rng (射程)",
+      "Attacks": "Atk (攻擊)",
+      "Hit": "Hit (命中)",
+      "Wound": "Wnd (造傷)",
+      "Rend": "Rnd (穿甲)",
+      "Damage": "Dmg (傷害)",
+      "Abilities": "Weapon Abilities (武器特效)"
+    },
+    "Tabs": {
+      "Warscroll": "Unit Scroll (單位卷軸)",
+      "Abilities": "Abilities (技能與強化)",
+      "BaseAndAuras": "Base & Auras (底盤與光環)",
+      "Notes": "Notes & JSON (備註與匯入)"
+    },
+    "Controls": {
+      "BattleTracker": "Spearhead Battle Tracker (開啟戰局追蹤面板)",
+      "ToggleCombatAuras": "Toggle 3\" Combat Range Auras (切換近戰光環)",
+      "MeasureBaseToBase": "Measure Base-to-Base Distance (底盤邊緣測距)",
+      "GenerateBattlefield": "Generate 30\"×22.4\" Battlefield (一鍵生成戰場)",
+      "DataPackManager": "Data Pack & Force Importer (資料包與軍團匯入器)"
+    }
+  }
+}

@@ -1,0 +1,71 @@
+<div class="aos-tracker-root">
+  <header class="aos-tracker-top">
+    <div>
+      <strong style="font-size:15px;">先鋒軍資料包與軍團匯入器</strong>
+      <span class="turn-sub">（已註冊 {{totalRegistered}} 支編制 ｜ 牌組狀態：{{#if hasCustomDecks}}🟢 已載入擴充牌組{{else}}⚪ 預設通用卡號{{/if}}）</span>
+    </div>
+    <div class="tracker-top-btns">
+      <button type="button" class="aos-sm-btn gold" data-action="uploadJsonFile">
+        <i class="fa-solid fa-file-arrow-up"></i> 載入本機 .json 合集包
+      </button>
+      {{#if hasCustomDecks}}
+        <button type="button" class="aos-sm-btn purple" data-action="applyDecksToWorld">
+          <i class="fa-solid fa-layer-group"></i> 同步牌組至世界
+        </button>
+      {{/if}}
+    </div>
+  </header>
+
+  <div style="padding:8px 12px;background:#e7decb;display:flex;flex-wrap:wrap;gap:6px;align-items:center;border-bottom:1px solid #c6b89b;">
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'all')}}primary{{/if}}" data-action="setAllianceFilter" data-alliance="all">全部 All</button>
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'duardin')}}gold{{/if}}" data-action="setAllianceFilter" data-alliance="duardin">矮靈專區 Duardin</button>
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'order')}}primary{{/if}}" data-action="setAllianceFilter" data-alliance="order">秩序 Order</button>
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'chaos')}}danger{{/if}}" data-action="setAllianceFilter" data-alliance="chaos">混沌 Chaos</button>
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'death')}}purple{{/if}}" data-action="setAllianceFilter" data-alliance="death">死亡 Death</button>
+    <button type="button" class="aos-sm-btn {{#if (eq allianceFilter 'destruction')}}gold{{/if}}" data-action="setAllianceFilter" data-alliance="destruction">毀滅 Destruction</button>
+    <input type="text" name="packSearch" value="{{searchQuery}}" placeholder="搜尋陣營、先鋒軍或單位名稱..." style="flex:1;min-width:160px;" />
+  </div>
+
+  <div class="aos-pack-list" style="flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;">
+    {{#if forces.length}}
+      {{#each forces as |f|}}
+        <label class="aos-section-card" style="display:flex;gap:10px;padding:9px 12px;align-items:flex-start;cursor:pointer;border-left:5px solid {{f.color}};">
+          <input type="checkbox" name="forceKey" value="{{f.key}}" style="margin-top:4px;" />
+          <div style="flex:1;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong style="font-size:14px;">{{f.folderName}}</strong>
+              <span class="w-tag">{{f.alliance}} · {{f.unitCount}} 單位</span>
+            </div>
+            {{#if f.battleTraitSummary}}
+              <div style="font-size:12px;color:#5b461b;margin-top:2px;"><strong>戰鬥特質：</strong>{{f.battleTraitSummary}}</div>
+            {{/if}}
+            <div style="font-size:11.5px;color:#57534e;margin-top:3px;">包含單位：{{f.unitNames}}</div>
+          </div>
+        </label>
+      {{/each}}
+    {{else}}
+      <div class="aos-section-card" style="padding:18px;text-align:center;">
+        <p style="font-weight:700;margin-bottom:6px;">目前尚未載入任何先鋒軍陣營資料包</p>
+        <p class="aos-rule-hint">本公開系統僅包含純規則與自動化機制（無官方版權單位文本）。<br/>請在 Foundry VTT 啟用您的<strong>自用先鋒軍擴充模組 (`aos-spearhead-pack`)</strong>，或點擊右上角<strong>「載入本機 .json 合集包」</strong>選取自用合集檔案！</p>
+      </div>
+    {{/if}}
+  </div>
+
+  <footer style="padding:8px 12px;background:#26221d;color:#f5efe0;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+    <div style="display:flex;gap:6px;">
+      <button type="button" class="aos-sm-btn" data-action="selectAllVisible">全選目前列表</button>
+      <button type="button" class="aos-sm-btn" data-action="clearSelection">清除勾選</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <label style="font-size:12px;">匯入預設陣營方：</label>
+      <select name="importSide" style="height:28px;">
+        <option value="default">依資料包預設</option>
+        <option value="attacker">設為 🔵 進攻方 Attacker</option>
+        <option value="defender">設為 🔴 防守方 Defender</option>
+      </select>
+      <button type="button" class="aos-primary-btn sm" data-action="importSelectedForces">
+        <i class="fa-solid fa-download"></i> 匯入勾選的先鋒軍至世界
+      </button>
+    </div>
+  </footer>
+</div>
