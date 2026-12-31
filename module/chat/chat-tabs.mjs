@@ -22,8 +22,90 @@ export class TabbedChatManager {
   static unreadGlobal = 0;
   static unreadTable = 0;
   static #notifyPatched = false;
+  static #domListenersBound = false;
+
+  static bindGlobalListeners() {
+    if (TabbedChatManager.#domListenersBound || !globalThis.document) return;
+    TabbedChatManager.#domListenersBound = true;
+
+    const getClosestElement = (target, selector) => {
+      if (!target) return null;
+      const el = target instanceof globalThis.Element ? target : target.parentElement;
+      return el?.closest?.(selector) || null;
+    };
+
+    // Capture-phase delegation guarantees clicks work in FVTT v14 sidebar, popouts, and even after DOM re-renders
+    document.addEventListener(
+      "click",
+      async (ev) => {
+        const bar = getClosestElement(ev.target, ".aos-chat-multitable-bar");
+        if (!bar) return;
+        const btn = getClosestElement(ev.target, "[data-aos-chat-act]");
+        if (!btn) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const act = btn.dataset.aosChatAct;
+        try {
+          if (act === "tab") {
+            TabbedChatManager.setTab(btn.dataset.tab);
+          } else if (act === "toggleSend") {
+            TabbedChatManager.toggleSendChannel();
+          } else if (act === "openLobby") {
+            TableManagerApp.open();
+          }
+        } catch (err) {
+          console.error(`${SYSTEM_ID} | chat tab bar click error:`, err);
+          globalThis.ui?.notifications?.error?.(`聊天分頁操作失敗：${err.message || err}`);
+        }
+      },
+      true
+    );
+
+    document.addEventListener(
+      "keydown",
+      (ev) => {
+        if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+        const bar = getClosestElement(ev.target, ".aos-chat-multitable-bar");
+        if (!bar) return;
+        const tabBtn = getClosestElement(ev.target, '[role="tab"]');
+        if (!tabBtn) return;
+        const tabs = Array.from(bar.querySelectorAll('[role="tab"]'));
+        const idx = tabs.indexOf(tabBtn);
+        if (idx === -1) return;
+        ev.preventDefault();
+        const nextIdx =
+          ev.key === "ArrowRight"
+            ? (idx + 1) % tabs.length
+            : (idx - 1 + tabs.length) % tabs.length;
+        const nextTab = tabs[nextIdx];
+        TabbedChatManager.setTab(nextTab.dataset.tab);
+        const refreshed = bar.querySelector(`[role="tab"][data-tab="${nextTab.dataset.tab}"]`);
+        refreshed?.focus();
+      },
+      true
+    );
+
+    document.addEventListener(
+      "change",
+      async (ev) => {
+        const bar = getClosestElement(ev.target, ".aos-chat-multitable-bar");
+        if (!bar) return;
+        const sel = getClosestElement(ev.target, "select[data-aos-quick-table]");
+        if (!sel) return;
+        ev.stopPropagation();
+        try {
+          await TableManager.setMyActiveTable(sel.value, { viewScene: true, notify: true });
+        } catch (err) {
+          console.error(`${SYSTEM_ID} | quick table switch error:`, err);
+          globalThis.ui?.notifications?.error?.(`切換桌次失敗：${err.message || err}`);
+        }
+      },
+      true
+    );
+  }
 
   static registerHooks() {
+    TabbedChatManager.bindGlobalListeners();
     Hooks.on("preCreateChatMessage", TabbedChatManager.#onPreCreateChatMessage);
     Hooks.on("createChatMessage", TabbedChatManager.#onCreateChatMessage);
     Hooks.on("renderChatLog", (app, element) => {
@@ -297,6 +379,10 @@ export class TabbedChatManager {
   static mountIntoChatLog(app, rootElement = app?.element) {
     const el = rootElement instanceof HTMLElement ? rootElement : rootElement?.[0];
     if (!el) return;
+    // Never mount interactive controls inside the floating #chat-notifications overlay
+    if (el.id === "chat-notifications" || el.closest?.("#chat-notifications")) return;
+
+    TabbedChatManager.bindGlobalListeners();
 
     let bar = el.querySelector(".aos-chat-multitable-bar");
     if (!bar) {
@@ -312,41 +398,6 @@ export class TabbedChatManager {
       } else {
         el.prepend(bar);
       }
-
-      bar.addEventListener("click", async (ev) => {
-        const btn = ev.target.closest("[data-aos-chat-act]");
-        if (!btn) return;
-        ev.preventDefault();
-        const act = btn.dataset.aosChatAct;
-        if (act === "tab") {
-          TabbedChatManager.setTab(btn.dataset.tab);
-        } else if (act === "toggleSend") {
-          TabbedChatManager.toggleSendChannel();
-        } else if (act === "openLobby") {
-          TableManagerApp.open();
-        }
-      });
-
-      bar.addEventListener("keydown", (ev) => {
-        if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
-        const tabBtn = ev.target.closest('[role="tab"]');
-        if (!tabBtn) return;
-        const tabs = Array.from(bar.querySelectorAll('[role="tab"]'));
-        const idx = tabs.indexOf(tabBtn);
-        if (idx === -1) return;
-        ev.preventDefault();
-        const nextIdx = ev.key === "ArrowRight" ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
-        const nextTab = tabs[nextIdx];
-        TabbedChatManager.setTab(nextTab.dataset.tab);
-        const refreshed = bar.querySelector(`[role="tab"][data-tab="${nextTab.dataset.tab}"]`);
-        refreshed?.focus();
-      });
-
-      bar.addEventListener("change", async (ev) => {
-        const sel = ev.target.closest("select[data-aos-quick-table]");
-        if (!sel) return;
-        await TableManager.setMyActiveTable(sel.value, { viewScene: true, notify: true });
-      });
     }
 
     TabbedChatManager.renderBarContents(bar);

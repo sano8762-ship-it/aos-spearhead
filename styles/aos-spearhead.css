@@ -1338,6 +1338,9 @@
 }
 
 .aos-chat-multitable-bar {
+  position: relative;
+  z-index: 50;
+  pointer-events: auto !important;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1348,6 +1351,16 @@
   border-bottom: 2px solid #c69a39;
   flex-shrink: 0;
   font-size: 12px;
+}
+
+.aos-chat-multitable-bar button,
+.aos-chat-multitable-bar select {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+
+.aos-chat-multitable-bar button > * {
+  pointer-events: none;
 }
 
 .aos-chat-table-row {
