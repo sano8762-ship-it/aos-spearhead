@@ -12,6 +12,7 @@ import { AosActorSheet } from "./sheets/actor-sheet.mjs";
 import { AosItemSheet } from "./sheets/item-sheet.mjs";
 import { AttackFlow } from "./dice/attack-flow.mjs";
 import { TokenAuras } from "./canvas/auras.mjs";
+import { createAosTokenClass, TokenMoveLimiter } from "./canvas/move-limiter.mjs";
 import { promptMeasureSelectedToTarget } from "./canvas/measurement.mjs";
 import { BattlefieldGenerator } from "./apps/battlefield-generator.mjs";
 import { BattleTrackerApp, createInitialBattleState } from "./apps/battle-tracker.mjs";
@@ -67,12 +68,16 @@ Hooks.once("init", () => {
     generateBattlefield: (opts) =>
       opts ? BattlefieldGenerator.generateScene(opts) : BattlefieldGenerator.promptCreateScene(),
     measureDistance: () => promptMeasureSelectedToTarget(),
-    toggleCombatAuras: () => TokenAuras.toggleGlobalCombatRange()
+    toggleCombatAuras: () => TokenAuras.toggleGlobalCombatRange(),
+    toggleMoveLimit: () => TokenMoveLimiter.toggleEnforcement()
   };
 
-  // Document Classes
+  // Document & Canvas Placeable Classes
   CONFIG.Actor.documentClass = AosActor;
   CONFIG.Item.documentClass = AosItem;
+  if (CONFIG.Token?.objectClass) {
+    CONFIG.Token.objectClass = createAosTokenClass(CONFIG.Token.objectClass);
+  }
 
   // TypeDataModels
   Object.assign(CONFIG.Actor.dataModels, {
@@ -108,6 +113,19 @@ Hooks.once("init", () => {
     types: ["weapon", "ability", "tacticCard", "twistCard"],
     makeDefault: true,
     label: "武器 / 技能 / 卡牌設定 (Item Sheet)"
+  });
+
+  // Visible World Setting: Drag Movement Cap & Limit Ghost Silhouette
+  game.settings.register(SYSTEM_ID, "enforceDragMoveLimit", {
+    name: "拖曳移動力上限鎖定與極限虛影 (Enforce Drag Move Limit & Limit Ghost)",
+    hint: "開啟後，畫布單次拖拉單位 Token 不可超過該單位的移動力（奔跑／衝鋒／推進時自動套用對應距離上限），並在極限距離處顯示底座與單位虛影提示。按住 Alt 鍵拖拉可暫時自由擺放（方便戰前部署）。",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true,
+    onChange: () => {
+      ui.controls?.render?.();
+    }
   });
 
   // Register World Custom Decks Setting (populated by local JSON or private module)
@@ -163,6 +181,7 @@ Hooks.once("init", () => {
 
   registerHandlebarsHelpers();
   TokenAuras.registerHooks();
+  TokenMoveLimiter.registerHooks();
   TabbedChatManager.registerHooks();
 
   // Notify companion modules that the API is ready for registration
@@ -223,6 +242,19 @@ Hooks.on("getSceneControlButtons", (controls) => {
     visible: true,
     onChange: () => {
       promptMeasureSelectedToTarget();
+    }
+  };
+
+  tokenTools.aosToggleMoveLimit = {
+    name: "aosToggleMoveLimit",
+    title: "AOS_SPEARHEAD.Controls.ToggleMoveLimit",
+    icon: "fa-solid fa-shoe-prints",
+    order: nextOrder++,
+    toggle: true,
+    active: TokenMoveLimiter.isEnforced(),
+    visible: true,
+    onChange: () => {
+      TokenMoveLimiter.toggleEnforcement();
     }
   };
 

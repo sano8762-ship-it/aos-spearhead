@@ -120,7 +120,11 @@ export class AosActor extends foundry.documents.Actor {
    */
   async performNormalMove() {
     if (this.type !== "unit") return;
-    await this.update({ "system.turnState.moved": true });
+    await this.update({
+      "system.turnState.moved": true,
+      "system.turnState.moveCapOverride": 0,
+      "system.turnState.moveCapMode": "move"
+    });
     const move = this.system.move;
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this }),
@@ -131,7 +135,7 @@ export class AosActor extends foundry.documents.Actor {
             <h4>一般移動 Normal Move — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p><strong>移動距離：</strong>最多 <strong>${move}"</strong></p>
+            <p><strong>移動距離（畫布拖曳上限已鎖定）：</strong>最多 <strong>${move}"</strong></p>
             <p class="aos-rule-hint">規則提醒：發起時不可處於近戰中，且移動過程中任何時刻皆不可進入敵方 3" 近戰範圍 (Combat Range)；結束時須維持 0.5" 凝聚力 (Coherency)。</p>
           </div>
         </div>
@@ -161,7 +165,9 @@ export class AosActor extends foundry.documents.Actor {
     const totalMove = Number((move + bonus).toFixed(2));
     await this.update({
       "system.turnState.moved": true,
-      "system.turnState.ran": true
+      "system.turnState.ran": true,
+      "system.turnState.moveCapOverride": totalMove,
+      "system.turnState.moveCapMode": "run"
     });
 
     await ChatMessage.create({
@@ -174,7 +180,7 @@ export class AosActor extends foundry.documents.Actor {
           </header>
           <div class="aos-card-body">
             <p>${rollHTML}</p>
-            <p class="aos-highlight-stat">總移動上限：<strong>${totalMove}"</strong>（${move}" + ${bonus}"）</p>
+            <p class="aos-highlight-stat">總移動上限（畫布拖曳虛影已自動擴展）：<strong>${totalMove}"</strong>（${move}" + ${bonus}"）</p>
             <p class="aos-rule-hint">規則提醒：不可進入敵方 3" 近戰範圍；本回合<strong>不可射擊或衝鋒</strong>（除非具備特殊技能）。</p>
           </div>
         </div>
@@ -197,7 +203,9 @@ export class AosActor extends foundry.documents.Actor {
 
     await this.update({
       "system.turnState.moved": true,
-      "system.turnState.retreated": true
+      "system.turnState.retreated": true,
+      "system.turnState.moveCapOverride": 0,
+      "system.turnState.moveCapMode": "retreat"
     });
 
     const ward = this.system.ward;
@@ -219,7 +227,7 @@ export class AosActor extends foundry.documents.Actor {
             <h4>撤退 Retreat — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p><strong>撤退移動上限：</strong>最多 <strong>${move}"</strong>（可穿越敵方近戰範圍，但結束時必須離開所有敵方 3" 近戰範圍）。</p>
+            <p><strong>撤退移動上限（畫布拖曳上限已鎖定）：</strong>最多 <strong>${move}"</strong>（可穿越敵方近戰範圍，但結束時必須離開所有敵方 3" 近戰範圍）。</p>
             ${
               mortal > 0
                 ? `<p class="aos-damage-alert">遭受撤退反噬：<strong>${mortal} 點致命傷 (Mortal Damage)</strong>！</p>
@@ -257,7 +265,11 @@ export class AosActor extends foundry.documents.Actor {
     const d1 = roll.dice[0]?.results?.[0]?.result ?? 0;
     const d2 = roll.dice[0]?.results?.[1]?.result ?? 0;
 
-    await this.update({ "system.turnState.charged": true });
+    await this.update({
+      "system.turnState.charged": true,
+      "system.turnState.moveCapOverride": roll.total,
+      "system.turnState.moveCapMode": "charge"
+    });
 
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this }),
@@ -273,7 +285,7 @@ export class AosActor extends foundry.documents.Actor {
               <span class="die-pip">${d1}</span> + <span class="die-pip">${d2}</span>
               = <strong class="charge-total">${roll.total}"</strong>
             </div>
-            <p class="aos-rule-hint">規則提醒：可穿越敵方近戰範圍，且必須在<strong>至少 1 支可見敵方單位的 0.5" 內</strong>結束移動，才算衝鋒成功（若無法抵達 0.5" 內則原地不動並取消已衝鋒標記）。</p>
+            <p class="aos-rule-hint">畫布拖曳上限已設為 <strong>${roll.total}"</strong>（極限虛影附帶綠色 <strong>0.5"</strong> 接敵判定圈）：必須在<strong>至少 1 支可見敵方單位的 0.5" 內</strong>結束移動才算衝鋒成功！</p>
           </div>
         </div>
       `
@@ -285,7 +297,11 @@ export class AosActor extends foundry.documents.Actor {
    */
   async performFight() {
     if (this.type !== "unit") return;
-    await this.update({ "system.turnState.fought": true });
+    await this.update({
+      "system.turnState.fought": true,
+      "system.turnState.moveCapOverride": 3,
+      "system.turnState.moveCapMode": "pileIn"
+    });
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       content: `
@@ -295,7 +311,7 @@ export class AosActor extends foundry.documents.Actor {
             <h4>近戰搏鬥 Fight — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p>1. 選擇 1 支與本單位處於近戰的敵方目標進行最多 <strong>3" 推進移動 (Pile-in)</strong>（每個模型結束推進時，距離該目標不得比推進前更遠，且須維持原有接戰關係）。</p>
+            <p>1. 選擇 1 支與本單位處於近戰的敵方目標進行最多 <strong>3" 推進移動 (Pile-in，畫布拖曳上限已設為 3")</strong>（每個模型結束推進時，距離該目標不得比推進前更遠，且須維持原有接戰關係）。</p>
             <p>2. 請在角色卡點擊<strong>近戰武器 (Melee Weapon)</strong> 或「全部近戰連擊」執行攻擊擲骰！${
               this.system.turnState.charged ? `<br><span class="aos-badge orange">本回合已衝鋒 Charged</span>` : ""
             }</p>
@@ -335,7 +351,9 @@ export class AosActor extends foundry.documents.Actor {
         charged: false,
         fought: false,
         strikeOrder: "normal",
-        controlBonus: 0
+        controlBonus: 0,
+        moveCapOverride: 0,
+        moveCapMode: "freeDeploy"
       }
     });
 
@@ -348,7 +366,7 @@ export class AosActor extends foundry.documents.Actor {
             <h4>呼叫增援 Call for Reinforcements — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p>已將<strong>滿編替代單位</strong>（<strong>${maxModels}</strong> 個模型 / <strong>${maxHealth}</strong> 點總生命）投入戰場！</p>
+            <p>已將<strong>滿編替代單位</strong>（<strong>${maxModels}</strong> 個模型 / <strong>${maxHealth}</strong> 點總生命）投入戰場！（下次拖曳此單位將自動解鎖距離以便擺放進場）</p>
             <p class="aos-rule-hint">部署限制：必須完全部署於<strong>友方領土 (Friendly Territory)</strong> 內、完全位於<strong>戰場邊緣 6" 內</strong>，且<strong>不在敵方 3" 近戰範圍內</strong>。此替代單位陣亡後不可再次被增援。</p>
           </div>
         </div>
@@ -436,6 +454,14 @@ export class AosActor extends foundry.documents.Actor {
     return { newModels, newHealth, actualRevived };
   }
 
+  async clearMoveCapOverride() {
+    if (this.type !== "unit") return;
+    await this.update({
+      "system.turnState.moveCapOverride": 0,
+      "system.turnState.moveCapMode": ""
+    });
+  }
+
   /**
    * Reset per-turn action flags and once-per-turn abilities.
    */
@@ -450,7 +476,9 @@ export class AosActor extends foundry.documents.Actor {
         charged: false,
         fought: false,
         strikeOrder: "normal",
-        controlBonus: 0
+        controlBonus: 0,
+        moveCapOverride: 0,
+        moveCapMode: ""
       }
     });
 

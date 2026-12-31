@@ -53,7 +53,9 @@ export class UnitDataModel extends foundry.abstract.TypeDataModel {
           initial: "normal",
           choices: ["normal", "first", "last"]
         }),
-        controlBonus: new NumberField({ initial: 0, integer: true })
+        controlBonus: new NumberField({ initial: 0, integer: true }),
+        moveCapOverride: new NumberField({ initial: 0, min: 0, integer: false }),
+        moveCapMode: new StringField({ initial: "" })
       }),
       base: new SchemaField({
         preset: new StringField({ initial: "32mm", choices: Object.keys(BASE_PRESETS) }),
@@ -85,6 +87,26 @@ export class UnitDataModel extends foundry.abstract.TypeDataModel {
     // Derived display labels
     this.saveDisplay = this.save >= 7 ? "-" : `${this.save}+`;
     this.wardDisplay = !this.ward || this.ward < 2 ? "-" : `${this.ward}+`;
+
+    // Derived single-drag Move Cap summary
+    const capMode = this.turnState.moveCapMode || "";
+    const capVal = Number(this.turnState.moveCapOverride || 0);
+    this.hasMoveCapOverride = capVal > 0 || capMode === "freeDeploy";
+    if (capMode === "freeDeploy") {
+      this.activeMoveCapLabel = "增援自由部署 (1次不限距)";
+    } else if (capVal > 0) {
+      const prefix =
+        capMode === "run"
+          ? "奔跑"
+          : capMode === "charge"
+            ? "衝鋒"
+            : capMode === "pileIn"
+              ? "推進"
+              : "上限";
+      this.activeMoveCapLabel = `${prefix} ${Number(capVal.toFixed(2))}"`;
+    } else {
+      this.activeMoveCapLabel = `${this.move}"`;
+    }
 
     // Derived total Control Score of living models
     const activeModels = Math.max(0, this.models.value);

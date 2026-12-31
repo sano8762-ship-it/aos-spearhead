@@ -327,6 +327,11 @@
 .core-btn.teal {
   background: #0f766e;
 }
+.core-btn.gold {
+  background: #a16207;
+  border-color: #fbbf24;
+  flex: 0 0 auto;
+}
 .core-btn.subtle {
   background: #374151;
   flex: 0 0 auto;

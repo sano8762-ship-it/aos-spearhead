@@ -52,6 +52,7 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       recalcMaxHealth: AosActorSheet.#onRecalcMaxHealth,
       syncBaseSize: AosActorSheet.#onSyncBaseSize,
       resetTurnState: AosActorSheet.#onResetTurnState,
+      clearMoveCap: AosActorSheet.#onClearMoveCap,
       exportWarscrollJson: AosActorSheet.#onExportJson,
       importWarscrollJson: AosActorSheet.#onImportJson,
       checkObjectiveControl: AosActorSheet.#onCheckObjectiveControl
@@ -498,6 +499,11 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static async #onResetTurnState() {
     await this.document.resetTurnState({ resetRoundAbilities: false });
     ui.notifications.info(`已重置【${this.document.name}】本回合行動與技能狀態。`);
+  }
+
+  static async #onClearMoveCap() {
+    await this.document.clearMoveCapOverride();
+    ui.notifications.info(`已將【${this.document.name}】單次拖曳上限恢復為基礎移動力 ${this.document.system.move}"！`);
   }
 
   static async #onExportJson() {

@@ -1,0 +1,1118 @@
+import { SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
+import { getPixelsPerInch } from "./measurement.mjs";
+
+/**
+ * Determine the single-drag movement allowance (in inches) for an Actor.
+ * - Normal / Retreat: `actor.system.move`
+ * - After Run (`performRun`): `actor.system.turnState.moveCapOverride` (Move + D6" or +6")
+ * - After Charge (`performCharge`): `actor.system.turnState.moveCapOverride` (2D6")
+ * - After Fight (`performFight`): `actor.system.turnState.moveCapOverride` (3" Pile-in)
+ * - After Reinforcements (`callForReinforcements`): 1 free edge deployment (`mode === "freeDeploy"`)
+ * - Objectives, Terrain, and Slain units (`health <= 0` or `models <= 0`) are never restricted.
+ */
+export function getUnitMoveAllowance(actor) {
+  if (!actor || actor.type !== "unit") {
+    return { enforced: false, maxInches: Infinity, baseMove: 0, mode: "none", label: "" };
+  }
+
+  const baseMove = Math.max(0, Number(actor.system?.move ?? 0));
+  const curHealth = Number(actor.system?.health?.value ?? 1);
+  const curModels = Number(actor.system?.models?.value ?? 1);
+  if (curHealth <= 0 || curModels <= 0) {
+    return {
+      enforced: false,
+      maxInches: Infinity,
+      baseMove,
+      mode: "slain",
+      label: "陣亡移出場外"
+    };
+  }
+
+  const turnState = actor.system?.turnState || {};
+  const override = Math.max(0, Number(turnState.moveCapOverride ?? 0));
+  const mode = String(turnState.moveCapMode || "");
+
+  if (mode === "freeDeploy") {
+    return {
+      enforced: false,
+      isFreeDeploy: true,
+      maxInches: baseMove,
+      baseMove,
+      mode: "freeDeploy",
+      label: "增援自由部署"
+    };
+  }
+
+  if (override > 0) {
+    const modeTitle =
+      mode === "run"
+        ? "奔跑上限"
+        : mode === "charge"
+          ? "衝鋒上限"
+          : mode === "pileIn"
+            ? "推進上限"
+            : "移動上限";
+    return {
+      enforced: true,
+      maxInches: override,
+      baseMove,
+      mode: mode || "override",
+      label: `${modeTitle} ${Number(override.toFixed(2))}"`
+    };
+  }
+
+  if (mode === "retreat") {
+    return {
+      enforced: true,
+      maxInches: baseMove,
+      baseMove,
+      mode: "retreat",
+      label: `撤退上限 ${Number(baseMove.toFixed(2))}"`
+    };
+  }
+
+  return {
+    enforced: true,
+    maxInches: baseMove,
+    baseMove,
+    mode: "move",
+    label: `移動力 ${Number(baseMove.toFixed(2))}"`
+  };
+}
+
+/**
+ * Clamp a 2D movement segment `(anchorX, anchorY) -> (targetX, targetY)` to `budgetPx`,
+ * computing integer-safe clamped coordinates (for FVTT v14 TokenPosition) AND the exact
+ * Limit Ghost coordinates at `budgetPx` along the drag direction ray.
+ */
+export function clampSegmentToBudget({
+  anchorX,
+  anchorY,
+  targetX,
+  targetY,
+  budgetPx,
+  fallbackAngleRad = -Math.PI / 2
+}) {
+  const safeBudget = Math.max(0, Number(budgetPx) || 0);
+  const dx = targetX - anchorX;
+  const dy = targetY - anchorY;
+  const rawDistPx = Math.hypot(dx, dy);
+
+  let ux = Math.cos(fallbackAngleRad);
+  let uy = Math.sin(fallbackAngleRad);
+  let hasDirection = false;
+
+  if (rawDistPx > 0.5) {
+    ux = dx / rawDistPx;
+    uy = dy / rawDistPx;
+    hasDirection = true;
+  }
+
+  // Exact Limit Ghost top-left coordinate at distance === safeBudget along current drag ray
+  const limitX = anchorX + ux * safeBudget;
+  const limitY = anchorY + uy * safeBudget;
+
+  if (safeBudget <= 0) {
+    const rx = Math.round(anchorX);
+    const ry = Math.round(anchorY);
+    return {
+      x: rx,
+      y: ry,
+      limitX: rx,
+      limitY: ry,
+      ux,
+      uy,
+      hasDirection,
+      rawDistPx,
+      clampedDistPx: 0,
+      isClamped: rawDistPx > 0.5
+    };
+  }
+
+  let x = Math.round(targetX);
+  let y = Math.round(targetY);
+  let isClamped = false;
+
+  if (rawDistPx > safeBudget || Math.hypot(x - anchorX, y - anchorY) > safeBudget + 0.01) {
+    isClamped = rawDistPx > safeBudget + 0.25;
+    x = Math.round(limitX);
+    y = Math.round(limitY);
+
+    // Guarantee integer rounding never pushes distance > safeBudget
+    if (Math.hypot(x - anchorX, y - anchorY) > safeBudget + 0.01) {
+      const inwardBudget = Math.max(0, safeBudget - 0.75);
+      x = Math.round(anchorX + ux * inwardBudget);
+      y = Math.round(anchorY + uy * inwardBudget);
+    }
+  }
+
+  return {
+    x,
+    y,
+    limitX,
+    limitY,
+    ux,
+    uy,
+    hasDirection,
+    rawDistPx,
+    clampedDistPx: Math.hypot(x - anchorX, y - anchorY),
+    isClamped
+  };
+}
+
+/**
+ * Clamp a sequence of movement waypoints `[{ x, y, ... }, ...]` starting from `(originX, originY)`
+ * so the cumulative path length never exceeds `totalBudgetPx`.
+ */
+export function clampWaypointsToBudget(originX, originY, waypoints, totalBudgetPx) {
+  if (!Array.isArray(waypoints) || waypoints.length === 0) return [];
+  let rem = Math.max(0, Number(totalBudgetPx) || 0);
+  let curX = originX;
+  let curY = originY;
+  const out = [];
+
+  for (const wp of waypoints) {
+    const tx = wp.x ?? curX;
+    const ty = wp.y ?? curY;
+    const seg = clampSegmentToBudget({
+      anchorX: curX,
+      anchorY: curY,
+      targetX: tx,
+      targetY: ty,
+      budgetPx: rem
+    });
+    out.push({ ...wp, x: seg.x, y: seg.y });
+    rem = Math.max(0, rem - seg.clampedDistPx);
+    curX = seg.x;
+    curY = seg.y;
+    if (seg.isClamped || rem <= 0.5) break;
+  }
+
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/*  PIXI v7 / v8 Compatible Dashed Geometry Drawing Helpers           */
+/* ------------------------------------------------------------------ */
+
+function strokeSegments(g, segments, width, color, alpha) {
+  if (!segments.length) return;
+  if (typeof g.lineStyle === "function") {
+    g.lineStyle(width, color, alpha);
+    for (const [x1, y1, x2, y2] of segments) {
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+    }
+  } else if (typeof g.stroke === "function") {
+    for (const [x1, y1, x2, y2] of segments) {
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+    }
+    g.stroke({ width, color, alpha });
+  }
+}
+
+function fillRotatedEllipse(g, cx, cy, rx, ry, rotRad, fillColor, fillAlpha) {
+  if (fillAlpha <= 0) return;
+  const steps = 48;
+  const cosR = Math.cos(rotRad);
+  const sinR = Math.sin(rotRad);
+  const poly = [];
+  for (let i = 0; i < steps; i++) {
+    const t = (2 * Math.PI * i) / steps;
+    const lx = rx * Math.cos(t);
+    const ly = ry * Math.sin(t);
+    poly.push(cx + lx * cosR - ly * sinR, cy + lx * sinR + ly * cosR);
+  }
+  if (typeof g.beginFill === "function") {
+    g.lineStyle(0);
+    g.beginFill(fillColor, fillAlpha);
+    g.drawPolygon(poly);
+    g.endFill();
+  } else if (typeof g.poly === "function") {
+    g.poly(poly, true);
+    g.fill({ color: fillColor, alpha: fillAlpha });
+  }
+}
+
+function drawDashedRotatedEllipse(
+  g,
+  cx,
+  cy,
+  rx,
+  ry,
+  rotRad = 0,
+  { dashCount = 28, duty = 0.62, width = 2.5, color = 0x38bdf8, alpha = 0.9 } = {}
+) {
+  if (rx <= 0 || ry <= 0) return;
+  const cosR = Math.cos(rotRad);
+  const sinR = Math.sin(rotRad);
+  const segs = [];
+  const stepAngle = (2 * Math.PI) / dashCount;
+
+  for (let i = 0; i < dashCount; i++) {
+    const a0 = i * stepAngle;
+    const a1 = a0 + stepAngle * duty;
+    const subSteps = 2;
+    for (let s = 0; s < subSteps; s++) {
+      const t0 = a0 + ((a1 - a0) * s) / subSteps;
+      const t1 = a0 + ((a1 - a0) * (s + 1)) / subSteps;
+      const lx0 = rx * Math.cos(t0);
+      const ly0 = ry * Math.sin(t0);
+      const lx1 = rx * Math.cos(t1);
+      const ly1 = ry * Math.sin(t1);
+      segs.push([
+        cx + lx0 * cosR - ly0 * sinR,
+        cy + lx0 * sinR + ly0 * cosR,
+        cx + lx1 * cosR - ly1 * sinR,
+        cy + lx1 * sinR + ly1 * cosR
+      ]);
+    }
+  }
+  strokeSegments(g, segs, width, color, alpha);
+}
+
+function drawDashedLine(
+  g,
+  x1,
+  y1,
+  x2,
+  y2,
+  { dashPx = 10, gapPx = 6, width = 2, color = 0x38bdf8, alpha = 0.85 } = {}
+) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+  const ux = dx / len;
+  const uy = dy / len;
+  const segs = [];
+  let pos = 0;
+  while (pos < len) {
+    const end = Math.min(len, pos + dashPx);
+    segs.push([x1 + ux * pos, y1 + uy * pos, x1 + ux * end, y1 + uy * end]);
+    pos += dashPx + gapPx;
+  }
+  strokeSegments(g, segs, width, color, alpha);
+}
+
+/* ------------------------------------------------------------------ */
+/*  TokenMoveLimiter: Canvas Drag Clamping & Limit Ghost Manager      */
+/* ------------------------------------------------------------------ */
+
+export class TokenMoveLimiter {
+  /** Local per-client override (null = follow world setting `enforceDragMoveLimit`) */
+  static clientOverride = null;
+
+  /** Active drag tracking states keyed by Token ID */
+  static activeDrags = new Map();
+
+  /** PIXI overlay container & per-token visual nodes */
+  static _overlayContainer = null;
+  static _visualNodes = new Map();
+
+  /** Live Alt-key tracking for instant free-deployment bypass */
+  static _altDown = false;
+  static _lastToastAt = 0;
+
+  static isEnforced() {
+    if (TokenMoveLimiter.clientOverride !== null) {
+      return Boolean(TokenMoveLimiter.clientOverride);
+    }
+    if (globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.enforceDragMoveLimit`)) {
+      return Boolean(game.settings.get(SYSTEM_ID, "enforceDragMoveLimit"));
+    }
+    return true;
+  }
+
+  static async toggleEnforcement() {
+    const next = !TokenMoveLimiter.isEnforced();
+    if (globalThis.game?.user?.isGM && globalThis.game?.settings?.settings?.has(`${SYSTEM_ID}.enforceDragMoveLimit`)) {
+      TokenMoveLimiter.clientOverride = null;
+      await game.settings.set(SYSTEM_ID, "enforceDragMoveLimit", next);
+    } else {
+      TokenMoveLimiter.clientOverride = next;
+    }
+    ui.notifications?.info(
+      next
+        ? "🔒 已開啟「拖曳移動力上限鎖定 ＆ 極限距離虛影」（按住 Alt 拖曳可暫時自由擺放）"
+        : "🔓 已暫時關閉移動力硬性鎖定（戰前自由部署模式，拖曳時仍顯示移動力虛影參考）"
+    );
+    return next;
+  }
+
+  static isAltBypass(event = null) {
+    if (event?.altKey || event?.nativeEvent?.altKey || event?.originalEvent?.altKey) {
+      return true;
+    }
+    if (TokenMoveLimiter._altDown) return true;
+    try {
+      if (globalThis.game?.keyboard?.isModifierActive?.("Alt")) return true;
+    } catch (_) {
+      /* ignore */
+    }
+    return false;
+  }
+
+  static registerHooks() {
+    // Track Alt modifier in browser window so `_getDragWaypointPosition` always knows if Alt is held
+    if (typeof globalThis.addEventListener === "function") {
+      globalThis.addEventListener("keydown", (ev) => {
+        if (ev.key === "Alt") TokenMoveLimiter._altDown = true;
+      });
+      globalThis.addEventListener("keyup", (ev) => {
+        if (ev.key === "Alt") TokenMoveLimiter._altDown = false;
+      });
+      globalThis.addEventListener("blur", () => {
+        TokenMoveLimiter._altDown = false;
+        TokenMoveLimiter.clearAllDragVisuals();
+      });
+      globalThis.addEventListener("pointerup", () => {
+        // Safety cleanup slightly after pointer release in case a drag cancel hook was skipped
+        setTimeout(() => {
+          const anyDragging = Array.from(TokenMoveLimiter.activeDrags.values()).some(
+            (st) => st.token?.isDragged
+          );
+          if (!anyDragging && TokenMoveLimiter.activeDrags.size > 0) {
+            TokenMoveLimiter.clearAllDragVisuals();
+          }
+        }, 120);
+      });
+    }
+
+    // Preview clone fallback hook: ensures any preview clone also updates/clamps smoothly
+    Hooks.on("refreshToken", (token) => {
+      if (!token?.isPreview) return;
+      const orig = token._original || globalThis.canvas?.tokens?.get(token.id);
+      if (!orig || orig.actor?.type !== "unit") return;
+      TokenMoveLimiter.handlePreviewRefresh(orig, token);
+    });
+
+    // Hard Document-level Movement Clamp (`preUpdateToken`)
+    Hooks.on("preUpdateToken", (tokenDoc, changed, options, userId) => {
+      if (userId && globalThis.game?.user?.id && userId !== game.user.id) return;
+      if (options?.aosBypassMoveLimit) return;
+      if (changed.x === undefined && changed.y === undefined) return;
+
+      const actor = tokenDoc.actor;
+      const allowance = getUnitMoveAllowance(actor);
+
+      // Consume one-time reinforcement free deployment flag after placement
+      if (allowance.isFreeDeploy) {
+        queueMicrotask(() => {
+          actor?.update?.({ "system.turnState.moveCapMode": "" });
+        });
+        return;
+      }
+
+      if (!allowance.enforced || !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass()) {
+        return;
+      }
+
+      const ppi = getPixelsPerInch(tokenDoc.parent);
+      const maxMovePx = allowance.maxInches * ppi;
+      const origX = tokenDoc.x;
+      const origY = tokenDoc.y;
+      const destX = changed.x ?? origX;
+      const destY = changed.y ?? origY;
+
+      const distPx = Math.hypot(destX - origX, destY - origY);
+      if (distPx > maxMovePx + 0.75) {
+        const clamped = clampSegmentToBudget({
+          anchorX: origX,
+          anchorY: origY,
+          targetX: destX,
+          targetY: destY,
+          budgetPx: maxMovePx
+        });
+        changed.x = clamped.x;
+        changed.y = clamped.y;
+        TokenMoveLimiter.notifyClampedOnce(actor.name, allowance.label);
+      }
+    });
+
+    Hooks.on("updateToken", (tokenDoc) => {
+      TokenMoveLimiter.clearTokenDragVisual(tokenDoc.id);
+    });
+
+    Hooks.on("moveToken", (tokenDoc) => {
+      TokenMoveLimiter.clearTokenDragVisual(tokenDoc.id);
+    });
+
+    Hooks.on("canvasTearDown", () => {
+      TokenMoveLimiter.destroyOverlay();
+    });
+  }
+
+  static notifyClampedOnce(unitName, label) {
+    const now = Date.now();
+    if (now - TokenMoveLimiter._lastToastAt < 1800) return;
+    TokenMoveLimiter._lastToastAt = now;
+    globalThis.ui?.notifications?.info(
+      `【${unitName}】單次拖曳已限制於極限距離（${label}）！若需戰前自由擺放請按住 Alt 拖曳。`
+    );
+  }
+
+  static startTokenDrag(token) {
+    if (!token || token.actor?.type !== "unit") return;
+    const originX = token.document.x;
+    const originY = token.document.y;
+    const allowance = getUnitMoveAllowance(token.actor);
+    const ppi = getPixelsPerInch(token.document.parent);
+    const maxMovePx = Number.isFinite(allowance.maxInches)
+      ? allowance.maxInches * ppi
+      : allowance.baseMove * ppi;
+
+    const dragState = {
+      token,
+      originX,
+      originY,
+      lastAngleRad: ((token.document.rotation || 0) * Math.PI) / 180 - Math.PI / 2,
+      updatedByWaypoint: false
+    };
+    TokenMoveLimiter.activeDrags.set(token.id, dragState);
+
+    const initSeg = clampSegmentToBudget({
+      anchorX: originX,
+      anchorY: originY,
+      targetX: originX,
+      targetY: originY,
+      budgetPx: maxMovePx,
+      fallbackAngleRad: dragState.lastAngleRad
+    });
+
+    TokenMoveLimiter.renderDragGhost(token, {
+      originX,
+      originY,
+      anchorX: originX,
+      anchorY: originY,
+      rawX: originX,
+      rawY: originY,
+      clampedX: originX,
+      clampedY: originY,
+      limitX: initSeg.limitX,
+      limitY: initSeg.limitY,
+      isClamped: false,
+      isUnlocked: !allowance.enforced || !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass(),
+      maxMovePx,
+      remPx: maxMovePx,
+      ppi,
+      allowance
+    });
+  }
+
+  /**
+   * Compute spent movement budget up to `current` anchor when multi-waypoint dragging is used in FVTT v14.
+   */
+  static computeSpentBudgetToAnchor(token, originX, originY, anchorX, anchorY) {
+    if (Math.abs(anchorX - originX) < 0.5 && Math.abs(anchorY - originY) < 0.5) {
+      return 0;
+    }
+    const uid = globalThis.game?.user?.id;
+    const planned = uid ? token._plannedMovement?.[uid] : null;
+    const historyWaypoints = planned?.waypoints || planned?.pending?.waypoints;
+    if (Array.isArray(historyWaypoints) && historyWaypoints.length > 0) {
+      let spent = 0;
+      let px = originX;
+      let py = originY;
+      for (const wp of historyWaypoints) {
+        if (wp.x === undefined || wp.y === undefined) continue;
+        spent += Math.hypot(wp.x - px, wp.y - py);
+        px = wp.x;
+        py = wp.y;
+        if (Math.abs(px - anchorX) < 1 && Math.abs(py - anchorY) < 1) {
+          return spent;
+        }
+      }
+    }
+    return Math.hypot(anchorX - originX, anchorY - originY);
+  }
+
+  /**
+   * Core waypoint interceptor called from `AosToken#_getDragWaypointPosition`.
+   */
+  static processDragWaypoint(token, current, pos, event = null) {
+    if (!token || token.actor?.type !== "unit") return pos;
+
+    let dragState = TokenMoveLimiter.activeDrags.get(token.id);
+    if (!dragState) {
+      TokenMoveLimiter.startTokenDrag(token);
+      dragState = TokenMoveLimiter.activeDrags.get(token.id);
+    }
+
+    const originX = dragState?.originX ?? token.document.x;
+    const originY = dragState?.originY ?? token.document.y;
+    const anchorX = current?.x ?? originX;
+    const anchorY = current?.y ?? originY;
+    const rawX = pos.x ?? anchorX;
+    const rawY = pos.y ?? anchorY;
+
+    const allowance = getUnitMoveAllowance(token.actor);
+    const ppi = getPixelsPerInch(token.document.parent);
+    const refInches = Number.isFinite(allowance.maxInches) ? allowance.maxInches : allowance.baseMove;
+    const maxMovePx = refInches * ppi;
+
+    const spentPx = TokenMoveLimiter.computeSpentBudgetToAnchor(
+      token,
+      originX,
+      originY,
+      anchorX,
+      anchorY
+    );
+    const remPx = Math.max(0, maxMovePx - spentPx);
+
+    if (Math.hypot(rawX - anchorX, rawY - anchorY) > 1 && dragState) {
+      dragState.lastAngleRad = Math.atan2(rawY - anchorY, rawX - anchorX);
+    }
+
+    const isUnlocked =
+      !allowance.enforced || !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass(event);
+
+    const seg = clampSegmentToBudget({
+      anchorX,
+      anchorY,
+      targetX: rawX,
+      targetY: rawY,
+      budgetPx: remPx,
+      fallbackAngleRad: dragState?.lastAngleRad ?? -Math.PI / 2
+    });
+
+    const finalX = isUnlocked ? Math.round(rawX) : seg.x;
+    const finalY = isUnlocked ? Math.round(rawY) : seg.y;
+
+    if (dragState) dragState.updatedByWaypoint = true;
+
+    TokenMoveLimiter.renderDragGhost(token, {
+      originX,
+      originY,
+      anchorX,
+      anchorY,
+      rawX,
+      rawY,
+      clampedX: finalX,
+      clampedY: finalY,
+      limitX: seg.limitX,
+      limitY: seg.limitY,
+      isClamped: !isUnlocked && seg.isClamped,
+      isUnlocked,
+      maxMovePx,
+      remPx,
+      spentPx,
+      ppi,
+      allowance
+    });
+
+    return { ...pos, x: finalX, y: finalY };
+  }
+
+  /**
+   * Fallback handler when preview clones are refreshed directly without `_getDragWaypointPosition`.
+   */
+  static handlePreviewRefresh(origToken, previewClone) {
+    let dragState = TokenMoveLimiter.activeDrags.get(origToken.id);
+    if (!dragState) {
+      TokenMoveLimiter.startTokenDrag(origToken);
+      dragState = TokenMoveLimiter.activeDrags.get(origToken.id);
+    }
+    if (dragState?.updatedByWaypoint) return;
+
+    const originX = dragState?.originX ?? origToken.document.x;
+    const originY = dragState?.originY ?? origToken.document.y;
+    const rawX = previewClone.document?.x ?? previewClone.x ?? originX;
+    const rawY = previewClone.document?.y ?? previewClone.y ?? originY;
+
+    const allowance = getUnitMoveAllowance(origToken.actor);
+    const ppi = getPixelsPerInch(origToken.document.parent);
+    const refInches = Number.isFinite(allowance.maxInches) ? allowance.maxInches : allowance.baseMove;
+    const maxMovePx = refInches * ppi;
+
+    if (Math.hypot(rawX - originX, rawY - originY) > 1 && dragState) {
+      dragState.lastAngleRad = Math.atan2(rawY - originY, rawX - originX);
+    }
+
+    const isUnlocked =
+      !allowance.enforced || !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass();
+
+    const seg = clampSegmentToBudget({
+      anchorX: originX,
+      anchorY: originY,
+      targetX: rawX,
+      targetY: rawY,
+      budgetPx: maxMovePx,
+      fallbackAngleRad: dragState?.lastAngleRad ?? -Math.PI / 2
+    });
+
+    if (!isUnlocked && seg.isClamped) {
+      if (previewClone.document) {
+        previewClone.document.x = seg.x;
+        previewClone.document.y = seg.y;
+      }
+      previewClone.position?.set?.(seg.x, seg.y);
+    }
+
+    TokenMoveLimiter.renderDragGhost(origToken, {
+      originX,
+      originY,
+      anchorX: originX,
+      anchorY: originY,
+      rawX,
+      rawY,
+      clampedX: isUnlocked ? rawX : seg.x,
+      clampedY: isUnlocked ? rawY : seg.y,
+      limitX: seg.limitX,
+      limitY: seg.limitY,
+      isClamped: !isUnlocked && seg.isClamped,
+      isUnlocked,
+      maxMovePx,
+      remPx: maxMovePx,
+      spentPx: 0,
+      ppi,
+      allowance
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /*  PIXI Limit Ghost Overlay Rendering                                */
+  /* ------------------------------------------------------------------ */
+
+  static ensureOverlayContainer() {
+    if (typeof PIXI === "undefined" || !globalThis.canvas?.ready) return null;
+    if (TokenMoveLimiter._overlayContainer && !TokenMoveLimiter._overlayContainer.destroyed) {
+      return TokenMoveLimiter._overlayContainer;
+    }
+    const parentLayer =
+      globalThis.canvas.controls || globalThis.canvas.interface || globalThis.canvas.tokens;
+    if (!parentLayer) return null;
+
+    const c = new PIXI.Container();
+    c.eventMode = "none";
+    c.interactiveChildren = false;
+    c.zIndex = 9500;
+    parentLayer.addChild(c);
+    TokenMoveLimiter._overlayContainer = c;
+    return c;
+  }
+
+  static getOrCreateVisualNode(token) {
+    const overlay = TokenMoveLimiter.ensureOverlayContainer();
+    if (!overlay) return null;
+
+    let node = TokenMoveLimiter._visualNodes.get(token.id);
+    if (node && !node.container.destroyed) return node;
+
+    const container = new PIXI.Container();
+    container.eventMode = "none";
+    container.interactiveChildren = false;
+
+    const gfx = new PIXI.Graphics();
+    container.addChild(gfx);
+
+    let ghostSprite = null;
+    const tex = token.mesh?.texture || token.texture;
+    if (tex && PIXI.Sprite) {
+      ghostSprite = new PIXI.Sprite(tex);
+      ghostSprite.anchor?.set?.(0.5, 0.5);
+      container.addChild(ghostSprite);
+    }
+
+    const rimGfx = new PIXI.Graphics();
+    container.addChild(rimGfx);
+
+    const labelContainer = new PIXI.Container();
+    const labelBg = new PIXI.Graphics();
+    const style = new PIXI.TextStyle({
+      fontFamily: "Signika, Noto Sans TC, sans-serif",
+      fontSize: 13,
+      fontWeight: "bold",
+      fill: "#fef3c7",
+      stroke: "#111827",
+      strokeThickness: 3,
+      align: "center"
+    });
+    const labelText = new PIXI.Text("", style);
+    labelText.anchor?.set?.(0.5, 0.5);
+    labelContainer.addChild(labelBg);
+    labelContainer.addChild(labelText);
+    container.addChild(labelContainer);
+
+    overlay.addChild(container);
+    node = { container, gfx, ghostSprite, rimGfx, labelContainer, labelBg, labelText };
+    TokenMoveLimiter._visualNodes.set(token.id, node);
+    return node;
+  }
+
+  /**
+   * Render the 360° Max Reach Boundary, Origin Footprint, Movement Ray, and
+   * the Limit Ghost Silhouette (`極限距離處的虛影提示`) at exact maximum move distance!
+   */
+  static renderDragGhost(token, info) {
+    const node = TokenMoveLimiter.getOrCreateVisualNode(token);
+    if (!node) return;
+
+    const {
+      originX,
+      originY,
+      anchorX,
+      anchorY,
+      rawX,
+      rawY,
+      clampedX,
+      clampedY,
+      limitX,
+      limitY,
+      isClamped,
+      isUnlocked,
+      remPx,
+      spentPx = 0,
+      ppi,
+      allowance
+    } = info;
+
+    const wPx = token.w || (token.document.width || 1) * ppi;
+    const hPx = token.h || (token.document.height || 1) * ppi;
+    const rx = wPx / 2;
+    const ry = hPx / 2;
+    const rotRad = ((token.document.rotation || 0) * Math.PI) / 180;
+
+    const originCx = originX + rx;
+    const originCy = originY + ry;
+    const anchorCx = anchorX + rx;
+    const anchorCy = anchorY + ry;
+    const clampedCx = clampedX + rx;
+    const clampedCy = clampedY + ry;
+    const rawCx = rawX + rx;
+    const rawCy = rawY + ry;
+    const limitCx = limitX + rx;
+    const limitCy = limitY + ry;
+
+    const primaryColor = isUnlocked ? 0x22c55e : isClamped ? 0xf97316 : 0x38bdf8;
+    const accentColor = isUnlocked ? 0x86efac : isClamped ? 0xef4444 : 0xfbbf24;
+
+    const { gfx, ghostSprite, rimGfx, labelContainer, labelBg, labelText } = node;
+    gfx.clear();
+    rimGfx.clear();
+    labelBg.clear();
+
+    // 1. 360° Max Movement Reach Boundary Ring around current anchor
+    if (remPx > 2) {
+      // Subtle translucent reach zone
+      fillRotatedEllipse(gfx, anchorCx, anchorCy, remPx + rx, remPx + ry, rotRad, primaryColor, 0.04);
+      // Outer base-edge reach ring
+      drawDashedRotatedEllipse(gfx, anchorCx, anchorCy, remPx + rx, remPx + ry, rotRad, {
+        dashCount: 44,
+        duty: 0.55,
+        width: 1.5,
+        color: primaryColor,
+        alpha: 0.35
+      });
+      // Center-point limit circle (exact center travel radius = remPx)
+      drawDashedRotatedEllipse(gfx, anchorCx, anchorCy, remPx, remPx, 0, {
+        dashCount: 40,
+        duty: 0.6,
+        width: isClamped ? 2.5 : 2,
+        color: primaryColor,
+        alpha: isClamped ? 0.85 : 0.55
+      });
+    }
+
+    // 2. Origin Base Footprint (where the unit started before dragging)
+    drawDashedRotatedEllipse(gfx, originCx, originCy, rx, ry, rotRad, {
+      dashCount: 20,
+      duty: 0.55,
+      width: 2,
+      color: 0x94a3b8,
+      alpha: 0.6
+    });
+
+    // 3. Guide Line from Anchor -> Current Clamped Position -> Limit Ghost
+    drawDashedLine(gfx, anchorCx, anchorCy, limitCx, limitCy, {
+      dashPx: 8,
+      gapPx: 5,
+      width: 2,
+      color: primaryColor,
+      alpha: 0.75
+    });
+
+    // If user pulls cursor past the limit, draw red overflow tether from Limit Ghost -> Raw Cursor
+    if (isClamped && Math.hypot(rawCx - limitCx, rawCy - limitCy) > 4) {
+      drawDashedLine(gfx, limitCx, limitCy, rawCx, rawCy, {
+        dashPx: 5,
+        gapPx: 5,
+        width: 2,
+        color: 0xef4444,
+        alpha: 0.75
+      });
+      // Small red X at the blocked cursor destination
+      strokeSegments(
+        gfx,
+        [
+          [rawCx - 6, rawCy - 6, rawCx + 6, rawCy + 6],
+          [rawCx - 6, rawCy + 6, rawCx + 6, rawCy - 6]
+        ],
+        2.5,
+        0xef4444,
+        0.9
+      );
+    }
+
+    // 4. THE LIMIT GHOST SILHOUETTE (`極限距離處的單位與底座虛影`) at `(limitCx, limitCy)`
+    if (ghostSprite) {
+      ghostSprite.position.set(limitCx, limitCy);
+      ghostSprite.width = wPx;
+      ghostSprite.height = hPx;
+      ghostSprite.rotation = rotRad;
+      ghostSprite.alpha = isClamped ? 0.52 : 0.34;
+      ghostSprite.tint = isUnlocked ? 0x86efac : isClamped ? 0xfdba74 : 0x7dd3fc;
+    }
+
+    // Translucent miniature base fill + glowing dashed base silhouette rim at the limit position
+    fillRotatedEllipse(
+      rimGfx,
+      limitCx,
+      limitCy,
+      rx,
+      ry,
+      rotRad,
+      primaryColor,
+      isClamped ? 0.26 : 0.16
+    );
+    drawDashedRotatedEllipse(rimGfx, limitCx, limitCy, rx, ry, rotRad, {
+      dashCount: 24,
+      duty: 0.68,
+      width: isClamped ? 3.5 : 2.75,
+      color: isClamped ? accentColor : primaryColor,
+      alpha: 0.95
+    });
+
+    // If executing a Charge (`mode === "charge"`), also preview the 0.5" Charge Success ring around the Limit Ghost!
+    if (allowance.mode === "charge") {
+      const chargeCohPx = SPEARHEAD_BOARD.coherencyInches * ppi;
+      drawDashedRotatedEllipse(
+        rimGfx,
+        limitCx,
+        limitCy,
+        rx + chargeCohPx,
+        ry + chargeCohPx,
+        rotRad,
+        {
+          dashCount: 24,
+          duty: 0.5,
+          width: 1.75,
+          color: 0x22c55e,
+          alpha: 0.75
+        }
+      );
+    }
+
+    // Center crosshair pip on the Limit Ghost
+    strokeSegments(
+      rimGfx,
+      [
+        [limitCx - 5, limitCy, limitCx + 5, limitCy],
+        [limitCx, limitCy - 5, limitCx, limitCy + 5]
+      ],
+      2,
+      0xffffff,
+      0.85
+    );
+
+    // 5. Crisp Floating Distance & Limit Readout Badge above the Limit Ghost
+    const totalMovedInches = (spentPx + Math.hypot(clampedCx - anchorCx, clampedCy - anchorCy)) / ppi;
+    const rawTotalInches = (spentPx + Math.hypot(rawCx - anchorCx, rawCy - anchorCy)) / ppi;
+    const maxInches = Number.isFinite(allowance.maxInches) ? allowance.maxInches : allowance.baseMove;
+
+    let badgeStr = "";
+    if (isUnlocked) {
+      badgeStr = `🔓 自由擺放 ${rawTotalInches.toFixed(2)}" (移動參考 ${allowance.baseMove}")`;
+      labelText.style.fill = "#bbf7d0";
+    } else if (isClamped) {
+      badgeStr = `🔒 已達極限 ${maxInches.toFixed(2)}" (${allowance.label})`;
+      labelText.style.fill = "#fed7aa";
+    } else {
+      badgeStr = `👻 極限 ${maxInches.toFixed(1)}" ｜ 目前 ${totalMovedInches.toFixed(2)}" (${allowance.label})`;
+      labelText.style.fill = "#e0f2fe";
+    }
+
+    labelText.text = badgeStr;
+    const padX = 8;
+    const padY = 4;
+    const tw = (labelText.width || badgeStr.length * 8) + padX * 2;
+    const th = (labelText.height || 16) + padY * 2;
+    if (typeof labelBg.beginFill === "function") {
+      labelBg.lineStyle(1.5, primaryColor, 0.9);
+      labelBg.beginFill(0x111827, 0.88);
+      labelBg.drawRoundedRect(-tw / 2, -th / 2, tw, th, 6);
+      labelBg.endFill();
+    } else if (typeof labelBg.roundRect === "function") {
+      labelBg.roundRect(-tw / 2, -th / 2, tw, th, 6);
+      labelBg.fill({ color: 0x111827, alpha: 0.88 });
+      labelBg.stroke({ width: 1.5, color: primaryColor, alpha: 0.9 });
+    }
+    labelContainer.position.set(limitCx, limitCy - Math.max(rx, ry) - 18);
+  }
+
+  static clearTokenDragVisual(tokenId) {
+    TokenMoveLimiter.activeDrags.delete(tokenId);
+    const node = TokenMoveLimiter._visualNodes.get(tokenId);
+    if (node) {
+      if (!node.container.destroyed) {
+        node.container.destroy({ children: true });
+      }
+      TokenMoveLimiter._visualNodes.delete(tokenId);
+    }
+  }
+
+  static clearAllDragVisuals() {
+    TokenMoveLimiter.activeDrags.clear();
+    for (const [, node] of TokenMoveLimiter._visualNodes.entries()) {
+      if (!node.container.destroyed) {
+        node.container.destroy({ children: true });
+      }
+    }
+    TokenMoveLimiter._visualNodes.clear();
+  }
+
+  static destroyOverlay() {
+    TokenMoveLimiter.clearAllDragVisuals();
+    if (TokenMoveLimiter._overlayContainer && !TokenMoveLimiter._overlayContainer.destroyed) {
+      TokenMoveLimiter._overlayContainer.destroy({ children: true });
+    }
+    TokenMoveLimiter._overlayContainer = null;
+  }
+}
+
+/**
+ * Factory creating a Foundry VTT v14 Token Placeable subclass (`CONFIG.Token.objectClass`)
+ * that clamps single-drag waypoints in real time and displays the Limit Ghost Silhouette.
+ */
+export function createAosTokenClass(BaseTokenClass) {
+  return class AosToken extends BaseTokenClass {
+    /** @override */
+    _initializeDragLeft(event) {
+      const res = super._initializeDragLeft?.(event);
+      try {
+        const draggedSet = this.controlled
+          ? globalThis.canvas?.tokens?.controlled || [this]
+          : [this];
+        for (const tok of draggedSet) {
+          TokenMoveLimiter.startTokenDrag(tok);
+        }
+      } catch (err) {
+        console.warn(`${SYSTEM_ID} | _initializeDragLeft ghost init error:`, err);
+      }
+      return res;
+    }
+
+    /** @override */
+    _getDragWaypointPosition(current, changes, options) {
+      const pos = super._getDragWaypointPosition
+        ? super._getDragWaypointPosition(current, changes, options)
+        : { ...current, ...changes };
+      try {
+        if (this.actor?.type === "unit") {
+          return TokenMoveLimiter.processDragWaypoint(this, current, pos);
+        }
+      } catch (err) {
+        console.warn(`${SYSTEM_ID} | _getDragWaypointPosition clamp error:`, err);
+      }
+      return pos;
+    }
+
+    /** @override */
+    _onDragLeftMove(event) {
+      const res = super._onDragLeftMove?.(event);
+      try {
+        const clones = event?.interactionData?.clones;
+        if (Array.isArray(clones)) {
+          for (const clone of clones) {
+            const orig = clone._original || this;
+            if (orig?.actor?.type === "unit") {
+              TokenMoveLimiter.handlePreviewRefresh(orig, clone);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn(`${SYSTEM_ID} | _onDragLeftMove clamp error:`, err);
+      }
+      return res;
+    }
+
+    /** @override */
+    _prepareDragLeftDropUpdates(event) {
+      const result = super._prepareDragLeftDropUpdates?.(event);
+      try {
+        if (!Array.isArray(result)) return result;
+        const [updates, updateOptions] = result;
+        if (!Array.isArray(updates)) return result;
+
+        const bypass = !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass(event);
+        if (bypass) {
+          if (updateOptions && typeof updateOptions === "object") {
+            updateOptions.aosBypassMoveLimit = true;
+          }
+          return result;
+        }
+
+        for (const u of updates) {
+          const tok = globalThis.canvas?.tokens?.get(u._id);
+          if (!tok || tok.actor?.type !== "unit") continue;
+          const allowance = getUnitMoveAllowance(tok.actor);
+          if (!allowance.enforced) continue;
+
+          const ppi = getPixelsPerInch(tok.document.parent);
+          const maxMovePx = allowance.maxInches * ppi;
+          const origX = tok.document.x;
+          const origY = tok.document.y;
+
+          // Clamp direct x/y update
+          if (u.x !== undefined || u.y !== undefined) {
+            const seg = clampSegmentToBudget({
+              anchorX: origX,
+              anchorY: origY,
+              targetX: u.x ?? origX,
+              targetY: u.y ?? origY,
+              budgetPx: maxMovePx
+            });
+            if (seg.isClamped) {
+              u.x = seg.x;
+              u.y = seg.y;
+              TokenMoveLimiter.notifyClampedOnce(tok.actor.name, allowance.label);
+            }
+          }
+
+          // Clamp FVTT v14 movement waypoints dictionary if present
+          const wpList = updateOptions?.movement?.[u._id]?.waypoints;
+          if (Array.isArray(wpList) && wpList.length > 0) {
+            updateOptions.movement[u._id].waypoints = clampWaypointsToBudget(
+              origX,
+              origY,
+              wpList,
+              maxMovePx
+            );
+          }
+        }
+      } catch (err) {
+        console.warn(`${SYSTEM_ID} | _prepareDragLeftDropUpdates clamp error:`, err);
+      }
+      return result;
+    }
+
+    /** @override */
+    _onDragLeftCancel(event) {
+      const res = super._onDragLeftCancel?.(event);
+      if (res !== false) {
+        TokenMoveLimiter.clearAllDragVisuals();
+      }
+      return res;
+    }
+
+    /** @override */
+    _finalizeDragLeft(event) {
+      try {
+        TokenMoveLimiter.clearAllDragVisuals();
+      } finally {
+        super._finalizeDragLeft?.(event);
+      }
+    }
+  };
+}

@@ -45,6 +45,7 @@
       "BattleTracker": "開啟先鋒戰局追蹤面板 (Battle Tracker)",
       "TableLobby": "分桌對戰大廳與桌次管理 (Multi-Table Lobby)",
       "RulesJournal": "開啟先鋒戰棋規則與操作手冊日誌 (Rules Journal)",
+      "ToggleMoveLimit": "切換拖曳移動力上限鎖定與極限虛影（按住 Alt 拖曳可暫時自由擺放）",
       "ToggleCombatAuras": "切換全場 3\" 近戰範圍光環 (Toggle 3\" Combat Range)",
       "MeasureBaseToBase": "測量選取與目標底盤邊緣距離 (Base-to-Base Distance)",
       "GenerateBattlefield": "一鍵生成 30\"×22.4\" 標準無網格戰場",

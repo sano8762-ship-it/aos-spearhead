@@ -1,6 +1,6 @@
 import { SYSTEM_ID } from "../constants.mjs";
 
-const JOURNAL_VERSION = "1.2.0";
+const JOURNAL_VERSION = "1.3.0";
 
 const JOURNAL_CSS_HEADER = `
 <style>
@@ -39,7 +39,7 @@ export function buildCoreRulebookPages() {
         content: `${JOURNAL_CSS_HEADER}
         <div class="aos-j-box">
           <strong>歡迎使用 Foundry VTT v14 先鋒微縮模型戰棋系統！</strong><br/>
-          本系統專為 <strong>30" × 22.4" 無網格（Gridless）</strong>快節奏微縮戰棋設計，所有官方毫米（mm）圓形與橢圓底座皆已自動按 <code>1" = 25.4mm</code> 精準換算為畫布尺寸，並內建<strong>多桌同時開戰（分桌隔離＋跨桌文字聊天分頁）</strong>機制。
+          本系統專為 <strong>30" × 22.4" 無網格（Gridless）</strong>快節奏微縮戰棋設計，所有官方毫米（mm）圓形與橢圓底座皆已自動按 <code>1" = 25.4mm</code> 精準換算為畫布尺寸，並內建<strong>拖曳移動力上限鎖定＋極限距離虛影提示</strong>與<strong>多桌同時開戰（分桌隔離＋跨桌文字聊天分頁）</strong>機制。
         </div>
 
         <h2>一、開局準備三步驟（左側 Token 工具列）</h2>
@@ -55,6 +55,10 @@ export function buildCoreRulebookPages() {
             <tr><th>操作需求</th><th>FVTT 快捷操作方式</th></tr>
           </thead>
           <tbody>
+            <tr>
+              <td><strong>拖拉移動力上限鎖定 ＆ 極限距離虛影</strong></td>
+              <td>在畫布上拖拉單位 Token 時，系統會自動限制<strong>單次移動不可超過該單位的「移動力 Move」</strong>，並在拖曳方向的<strong>極限距離處即時顯示半透明單位與底座虛影（👻 極限虛影提示）</strong>！<br/>• 若剛在角色卡點擊<strong>「奔跑 (+D6")」</strong>、<strong>「衝鋒 (2D6")」</strong>（虛影還會自動附帶綠色 <code>0.5"</code> 接敵圈！）或<strong>「近戰推進 (3")」</strong>，單次拖曳上限與極限虛影會自動切換為該次擲骰總距離！<br/>• <strong>戰前自由部署／調整擺盤：</strong>按住鍵盤 <strong><code>Alt</code></strong> 鍵拖拉（或點一下左側工具列 <strong>👣 切換拖曳移動力上限鎖定</strong>）即可暫時自由擺放不受距離限制；點擊「呼叫增援」時也會自動賦予 1 次自由部署進場！</td>
+            </tr>
             <tr>
               <td><strong>鎖定攻擊目標（自動測距）</strong></td>
               <td>先左鍵點選自己的攻擊單位 Token，將滑鼠移到敵方 Token 上按鍵盤 <strong><code>T</code></strong> 鍵標記目標，再點角色卡上的武器「射擊／揮砍」，系統會自動計算<strong>底盤邊緣對邊緣（Edge-to-Edge）</strong>距離、自動偵測是否觸發 <code>Anti-X (+1 穿甲)</code> 並帶入防守方豁免與守護值！</td>

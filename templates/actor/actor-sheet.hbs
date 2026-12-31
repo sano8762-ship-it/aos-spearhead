@@ -154,6 +154,11 @@
       <select name="system.turnState.strikeOrder" style="height:26px;font-size:11.5px;font-weight:700;" title="近戰階段先後攻狀態">
         {{selectOptions strikeOrderChoices selected=system.turnState.strikeOrder}}
       </select>
+      {{#if system.hasMoveCapOverride}}
+        <button type="button" class="core-btn gold" data-action="clearMoveCap" title="點擊恢復基礎移動力拖曳上限 ({{system.move}}&quot;)">
+          <i class="fa-solid fa-gauge-high"></i> 拖曳上限：{{system.activeMoveCapLabel}} ✕
+        </button>
+      {{/if}}
       <button type="button" class="core-btn subtle" data-action="resetTurnState" title="重置本回合行動狀態">
         <i class="fa-solid fa-eraser"></i> 重置
       </button>
