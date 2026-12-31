@@ -103,8 +103,10 @@ export class RoundPhaseHud {
     const curBg = BattlefieldGenerator.getSceneBackgroundSrc(globalThis.canvas?.scene);
     const isGM = Boolean(globalThis.game?.user?.isGM);
     const deployMode = state.deployment === "diagonal" ? "diagonal" : "horizontal";
-    const deployBtnHtml = `<button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeployment" title="切換部署方式：對邊 (Horizontal) / 斜邊 (Diagonal)，並即時更新地圖部署線">
+    const deployBtnHtml = `<button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeployment" title="切換部署方式：對邊 (Horizontal) / 斜邊 (Diagonal)，並即時顯示部署區域">
       <i class="fa-solid fa-diamond-turn-right"></i> ${deployMode === "diagonal" ? "斜邊" : "對邊"}
+    </button><button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeploymentOverlay" title="顯示或隱藏戰場上的可部署區域與 6\" 中立緩衝帶">
+      <i class="fa-solid fa-border-all"></i> 部署區
     </button>`;
     const boardSwitcherHtml = isGM
       ? `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（不影響棋子位置）">${BATTLEMAT_BOARDS.map((b) => {
@@ -211,6 +213,10 @@ export class RoundPhaseHud {
         } else if (act === "toggleDeployment") {
           const cur = BattleTrackerApp.getState(tid)?.deployment === "diagonal" ? "diagonal" : "horizontal";
           await BattleTrackerApp.setDeployment(cur === "diagonal" ? "horizontal" : "diagonal", tid);
+        } else if (act === "toggleDeploymentOverlay") {
+          const { DeploymentOverlay } = await import("../canvas/deployment-overlay.mjs");
+          const shown = DeploymentOverlay.toggleVisibility();
+          globalThis.ui?.notifications?.info?.(shown ? "已顯示可部署區域與 6\" 中立緩衝帶！" : "已隱藏部署區域疊圖。");
         }
       });
     });

@@ -133,8 +133,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     id: "aos-spearhead-battle-tracker",
     classes: ["aos-spearhead", "aos-battle-tracker"],
     position: {
-      width: 700,
-      height: 770
+      width: 880,
+      height: 840
     },
     window: {
       title: "先鋒軍戰局追蹤面板 (Spearhead Battle Tracker)",
@@ -880,6 +880,14 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       }
     } catch {
       // Ignore if running in headless test
+    }
+
+    try {
+      const { DeploymentOverlay } = await import("../canvas/deployment-overlay.mjs");
+      DeploymentOverlay.visible = true;
+      DeploymentOverlay.draw();
+    } catch {
+      // Ignore in headless tests
     }
 
     globalThis.Hooks?.callAll?.("aosBattleStateChanged");

@@ -937,6 +937,8 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
+  overflow: hidden;
   background: #f3ede0;
   color: #1e1b18;
 }
@@ -985,13 +987,30 @@
 .aos-sm-btn.purple { background: #5b2c6f; }
 .aos-sm-btn.danger { background: #881b1b; }
 
+.aos-battle-tracker .window-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .aos-tracker-scroll {
-  flex: 1;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px;
+  padding: 10px 12px 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.aos-tracker-scroll > * {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.aos-tracker-scroll .aos-section-card {
+  flex: 0 0 auto;
+  overflow: visible;
 }
 
 .aos-scoreboard {
@@ -1178,53 +1197,64 @@
 .active-twist-box {
   background: #f5ecda;
   border-left: 4px solid #c25114;
-  padding: 7px 10px;
+  padding: 8px 11px;
   border-radius: 4px;
+  overflow: visible;
 }
 .active-twist-box p {
   margin: 4px 0 0;
   font-size: 12.5px;
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .hand-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12px;
   margin-bottom: 8px;
 }
 
 .tactic-hand-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  align-items: stretch;
 }
 
 .tactic-dual-card {
   border: 2px solid #9f8a62;
   border-radius: 7px;
   background: #fffdf8;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  height: auto;
 }
 
 .tactic-half {
-  padding: 7px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  flex: 1 0 auto;
 }
 .tactic-half.top {
   border-bottom: 2px dashed #cbbd9f;
 }
 .tactic-half.bottom {
   background: #f7f0e0;
+  border-bottom-left-radius: 5px;
+  border-bottom-right-radius: 5px;
 }
 
 .half-tag {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 800;
   color: #5b2c6f;
 }
@@ -1238,13 +1268,16 @@
   font-weight: 800;
   color: #1c1917;
   border: none;
+  line-height: 1.3;
 }
 .tactic-half p {
   margin: 0;
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 11.5px;
+  line-height: 1.42;
   color: #3f382e;
-  flex: 1;
+  flex: 1 0 auto;
+  white-space: normal;
+  word-break: break-word;
 }
 
 .cmd-btn-row {

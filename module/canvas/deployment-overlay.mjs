@@ -117,30 +117,34 @@ export class DeploymentOverlay {
       const c = globalThis.canvas;
       if (!c?.ready || !c?.scene || !globalThis.PIXI) return;
 
-      const parent = c.primary?.background?.parent || c.interface || c.stage;
+      const parent = c.interface?.grid?.parent || c.interface || c.primary?.background?.parent || c.stage;
       if (!parent) return;
 
-      const existing = parent.getChildByName?.(OVERLAY_NAME);
-      if (existing) {
-        existing.destroy?.({ children: true });
-        parent.removeChild?.(existing);
+      // Clean up any previous overlay across candidate containers
+      for (const cand of [c.interface?.grid?.parent, c.interface, c.primary?.background?.parent, c.stage]) {
+        const old = cand?.getChildByName?.(OVERLAY_NAME);
+        if (old) {
+          old.destroy?.({ children: true });
+          cand.removeChild?.(old);
+        }
       }
 
       if (!DeploymentOverlay.visible) return;
 
       const scene = c.scene;
-      // Only draw on Spearhead-sized scenes (or bound table scenes)
-      const isSpearheadScene =
-        scene.name?.includes("先鋒") ||
-        scene.name?.includes("Spearhead") ||
-        TableManager.getTableForScene(scene.id);
-      if (!isSpearheadScene) return;
-
       const ppi = Number(scene.grid?.size || SPEARHEAD_BOARD.pixelsPerInch);
       const widthPx = Number(scene.width || SPEARHEAD_BOARD.widthInches * ppi);
       const heightPx = Number(scene.height || SPEARHEAD_BOARD.heightInches * ppi);
       const widthIn = widthPx / ppi;
       const heightIn = heightPx / ppi;
+
+      // Draw on Spearhead-named scenes, table-bound scenes, or 30"×22.4" boards
+      const isSpearheadScene =
+        scene.name?.includes("先鋒") ||
+        scene.name?.includes("Spearhead") ||
+        Math.abs(widthIn - SPEARHEAD_BOARD.widthInches) < 1.5 ||
+        Boolean(TableManager.getTableForScene(scene.id));
+      if (!isSpearheadScene) return;
 
       const tid = TableManager.getUserTableId();
       const state = BattleTrackerApp.getState(tid);
@@ -150,12 +154,13 @@ export class DeploymentOverlay {
       const container = new PIXI.Container();
       container.name = OVERLAY_NAME;
       container.eventMode = "none";
+      container.zIndex = 5;
 
       const gfx = new PIXI.Graphics();
-      const drawPoly = (pts, fillColor, fillAlpha, lineColor, lineAlpha = 0.85) => {
+      const drawPoly = (pts, fillColor, fillAlpha, lineColor, lineAlpha = 0.92) => {
         if (!pts || pts.length < 3) return;
         gfx.beginFill(fillColor, fillAlpha);
-        gfx.lineStyle(5, lineColor, lineAlpha);
+        gfx.lineStyle(6, lineColor, lineAlpha);
         gfx.moveTo(pts[0].x * ppi, pts[0].y * ppi);
         for (let i = 1; i < pts.length; i++) {
           gfx.lineTo(pts[i].x * ppi, pts[i].y * ppi);
@@ -164,18 +169,19 @@ export class DeploymentOverlay {
         gfx.endFill();
       };
 
-      drawPoly(zones.defender, 0xb91c1c, 0.09, 0xef4444, 0.8);
-      drawPoly(zones.attacker, 0x1d4ed8, 0.09, 0x3b82f6, 0.8);
+      // Highlight deployable territories clearly
+      drawPoly(zones.defender, 0xdc2626, 0.16, 0xf87171, 0.92);
+      drawPoly(zones.attacker, 0x2563eb, 0.16, 0x60a5fa, 0.92);
 
-      // Subtle dashed center line (6" buffer midpoint)
+      // Subtle dashed center line (6" neutral buffer midpoint)
       const p0 = zones.centerLine[0];
       const p1 = zones.centerLine[1];
       const dx = (p1.x - p0.x) * ppi;
       const dy = (p1.y - p0.y) * ppi;
       const total = Math.hypot(dx, dy);
-      const dash = 36;
+      const dash = 40;
       const gap = 24;
-      gfx.lineStyle(3, 0xf5d07a, 0.55);
+      gfx.lineStyle(4, 0xfcd34d, 0.85);
       for (let d = 0; d < total; d += dash + gap) {
         const t0 = d / total;
         const t1 = Math.min(d + dash, total) / total;
@@ -185,39 +191,51 @@ export class DeploymentOverlay {
 
       container.addChild(gfx);
 
-      const labelStyle = (color) =>
+      const labelStyle = (color, size = 46) =>
         new PIXI.TextStyle({
           fontFamily: "Noto Sans TC, Microsoft JhengHei, sans-serif",
-          fontSize: 44,
+          fontSize: size,
           fontWeight: "bold",
           fill: color,
-          stroke: "#111827",
-          strokeThickness: 6,
+          stroke: "#0f172a",
+          strokeThickness: 7,
           dropShadow: true,
           dropShadowDistance: 2,
-          dropShadowAlpha: 0.65
+          dropShadowAlpha: 0.75
         });
 
       const defText = new PIXI.Text(
-        `防守方部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
-        labelStyle("#fecaca")
+        `防守方・可部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
+        labelStyle("#fecaca", 46)
       );
       defText.anchor.set(0.5);
-      defText.alpha = 0.72;
+      defText.alpha = 0.88;
       defText.position.set(zones.defenderLabelPos.x * ppi, zones.defenderLabelPos.y * ppi);
       container.addChild(defText);
 
       const atkText = new PIXI.Text(
-        `進攻方部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
-        labelStyle("#bfdbfe")
+        `進攻方・可部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
+        labelStyle("#bfdbfe", 46)
       );
       atkText.anchor.set(0.5);
-      atkText.alpha = 0.72;
+      atkText.alpha = 0.88;
       atkText.position.set(zones.attackerLabelPos.x * ppi, zones.attackerLabelPos.y * ppi);
       container.addChild(atkText);
 
-      // Place above background sprite but below tokens if inside primary group
-      if (parent === c.primary?.background?.parent) {
+      const bufText = new PIXI.Text("6\" 中立緩衝帶（不可部署）", labelStyle("#fef08a", 34));
+      bufText.anchor.set(0.5);
+      bufText.alpha = 0.88;
+      bufText.position.set(((p0.x + p1.x) / 2) * ppi, ((p0.y + p1.y) / 2) * ppi);
+      if (mode === "diagonal") {
+        bufText.rotation = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      }
+      container.addChild(bufText);
+
+      // Insert below tokens when inside canvas.interface
+      if (parent === c.interface && c.interface.tokens) {
+        const tokIdx = parent.getChildIndex(c.interface.tokens);
+        parent.addChildAt(container, Math.max(0, tokIdx));
+      } else if (parent === c.primary?.background?.parent) {
         const bgIdx = parent.getChildIndex(c.primary.background);
         parent.addChildAt(container, Math.min(bgIdx + 1, parent.children.length));
       } else {
