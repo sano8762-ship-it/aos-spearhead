@@ -666,7 +666,6 @@ export class RulesJournalManager {
     // 2. Alliance Faction Rulebook Journals (all registered forces grouped by Alliance)
     if (pack.forces && typeof pack.forces === "object") {
       const groups = [
-        { key: "duardin", title: "⛏️ 矮靈專區先鋒軍規則大全 (Duardin Forces)", match: (a) => a === "duardin" },
         { key: "order", title: "⚡ 秩序陣營先鋒軍規則大全 (Order Forces)", match: (a) => a === "order" },
         { key: "chaos", title: "🔥 混沌陣營先鋒軍規則大全 (Chaos Forces)", match: (a) => a === "chaos" },
         {

@@ -2,6 +2,9 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.18] - 2027-01-01
+- Removed the empty **「矮靈專區 Duardin」** filter button from `templates/apps/datapack-manager.hbs` and the `duardin` journal group from `module/apps/rules-journal.mjs` (all Duardin Spearhead forces are grouped under **Order 秩序**).
+
 ## [1.9.17] - 2027-01-01
 - **Removed giant outer `3"` objective halo** (`module/canvas/auras.mjs`, `module/apps/battlefield-generator.mjs`):
   - Previously, reused `objective` actors kept `system.contestRangeInches = 3`, causing Foundry to draw a huge `12"` diameter halo around the `6"` objective disc.
