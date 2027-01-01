@@ -2,6 +2,13 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.8] - 2027-01-01
+- Unified form aesthetics across all sheets (`actor-sheet`, `item-sheet`, `battle-tracker`, `table-manager`, `datapack-manager`):
+  - Enforced crisp light-parchment `input`/`select`/`textarea` styling with gold focus rings and muted `readonly`/`disabled` states (preventing FVTT v14 dark-theme contrast bleed).
+  - Framed `item-sheet` body inside a subtle parchment card with consistent heading dividers and styled `<hr>`.
+  - Upgraded `.aos-checkbox-grid label` into clickable, hoverable mini-cards with top-aligned checkboxes for multi-line weapon/terrain traits.
+  - Standardized `.aos-sm-btn`, `.aos-primary-btn`, and `.aos-add-btn` alignment, minimum height, hover brightness, and disabled feedback.
+
 ## [1.9.7] - 2027-01-01
 - Added `module/utils/integrations.mjs` for optional runtime support of **Polyhedron - 3D Dice** (`polyhedron-3d-dice`, via `Polyhedron.showRoll` with Dice So Nice `game.dice3d.showForRoll` fallback) and **Progress Tracker** (`progress-tracker`).
 - Wired `show3DDice()` into the interactive Priority Roll-Off chat card so 3D physics dice roll across all clients when players click `擲 1D6` without creating duplicate chat messages.
