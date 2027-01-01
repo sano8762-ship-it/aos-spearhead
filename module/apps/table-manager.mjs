@@ -394,6 +394,7 @@ export class TableManager {
       resetObjectives = true,
       clearSeats = false,
       removeUnitTokens = false,
+      removeScene = false,
       postNotice = true
     } = {}
   ) {
@@ -428,25 +429,36 @@ export class TableManager {
       }, tableId);
     }
 
-    // 2. Clear seats if requested (and reset rolesDecided whenever seats or battle state reset)
-    if (clearSeats || resetBattleState) {
+    // 2. Clear seats / scene binding / rolesDecided
+    if (clearSeats || resetBattleState || removeScene) {
       await TableManager.updateConfig((cfg) => {
         if (!cfg.tables[tableId]) return;
-        cfg.tables[tableId].rolesDecided = false;
+        if (clearSeats || resetBattleState) cfg.tables[tableId].rolesDecided = false;
         if (clearSeats) {
           cfg.tables[tableId].attackerUserId = "";
           cfg.tables[tableId].defenderUserId = "";
           cfg.tables[tableId].spectatorIds = [];
         }
+        if (removeScene) {
+          cfg.tables[tableId].sceneId = "";
+        }
       });
     }
 
-    // 3. Scene token actions (unit reset / unit removal / objective reset)
+    // 3. Scene removal or token actions (unit reset / unit removal / objective reset)
     let restoredUnits = 0;
     let removedUnits = 0;
     let resetObjCount = 0;
+    let sceneRemoved = false;
 
-    if (targetScene?.tokens) {
+    if (removeScene && targetScene && typeof targetScene.delete === "function") {
+      try {
+        await targetScene.delete();
+        sceneRemoved = true;
+      } catch (err) {
+        console.warn("[aos-spearhead] Failed to delete bound scene during table reset:", err);
+      }
+    } else if (targetScene?.tokens) {
       const tokenIdsToDelete = [];
       for (const tok of targetScene.tokens) {
         const actor = tok.actor;
@@ -503,9 +515,10 @@ export class TableManager {
       const shortTbl = tbl.name.split(" (")[0];
       const parts = [];
       if (resetBattleState) parts.push("輪次歸零至第 1 輪 · VP 0:0 · 重洗戰術牌庫與清空轉折卡");
-      if (removeUnitTokens) parts.push(`已清除 ${removedUnits} 個單位棋子（保留地形與目標點）`);
+      if (sceneRemoved) parts.push("已移除本桌綁定戰場場地（可再點擊「生成地圖」建立新場地）");
+      else if (removeUnitTokens) parts.push(`已清除 ${removedUnits} 個單位棋子（保留地形與目標點）`);
       else if (resetUnits) parts.push(`已回復 ${restoredUnits} 個單位滿血與行動標記`);
-      if (resetObjectives) parts.push(`已將 ${resetObjCount} 座目標點設為未控制`);
+      if (!sceneRemoved && resetObjectives) parts.push(`已將 ${resetObjCount} 座目標點設為未控制`);
       if (clearSeats) parts.push("已清空本桌玩家座位");
 
       await ChatMessage.create({
@@ -769,6 +782,10 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
             <input type="checkbox" name="removeUnitTokens" />
             清除本桌地圖上的所有單位棋子（保留地形與目標點）
           </label>
+          <label style="display:flex;align-items:center;gap:6px;color:#991b1b;font-weight:700;">
+            <input type="checkbox" name="removeScene" checked />
+            同時移除本桌綁定戰場場地（刪除場景並解除綁定）
+          </label>
         </div>
       `,
       buttons: [
@@ -785,6 +802,7 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
               resetObjectives: f.resetObjectives.checked,
               clearSeats: f.clearSeats.checked,
               removeUnitTokens: f.removeUnitTokens.checked,
+              removeScene: f.removeScene.checked,
               postNotice: true
             });
             ui.notifications.info(`【${tbl.name}】已整桌歸零！`);

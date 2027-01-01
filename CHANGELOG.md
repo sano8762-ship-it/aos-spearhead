@@ -2,6 +2,9 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.12] - 2027-01-01
+- Added **`removeScene`** option (**checked by default** in the GM Reset Table dialog) to `TableManager.resetEntireTable`: resetting a table now unbinds and deletes its linked battlefield Scene cleanly so you can generate a fresh board for the next match.
+
 ## [1.9.11] - 2027-01-01
 - Applied user rule rulings (#1–#10):
   - **#2 Manual Crit choice**: When a weapon has 2+ Crit abilities (`Crit (Mortals)` / `Auto-wound` / `2 Hits`), the attack dialog now shows a `critChoice` dropdown so the attacker chooses which 1 effect applies.
