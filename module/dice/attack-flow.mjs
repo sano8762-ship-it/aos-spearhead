@@ -618,7 +618,7 @@ export class AttackFlow {
               ? `<div class="aos-defender-box">
                    <label class="aod-check">
                      <input type="checkbox" class="aos-aod-toggle" />
-                     豁免 +1（如：全力防禦 +1 Save）
+                     豁免 +1（技能／特質／環境增益）
                    </label>
                    <label class="aod-check">
                      <input type="checkbox" class="aos-ignore-rend-toggle" />

@@ -2,6 +2,12 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.16] - 2027-01-01
+- **Strict Spearhead-Only Rules Cleanup**:
+  - Replaced leftover `全力防禦 +1 Save` checkbox label in `module/dice/attack-flow.mjs` with `豁免 +1（技能／特質／環境增益）`.
+  - Removed remaining `全力防禦` and `大桌 40mm + 3"` references from `module/apps/rules-journal.mjs`.
+  - Updated `system.json` description and `README.md` to reference Spearhead **`6"` printed objective circles (`3"` radius)** instead of `40mm + 3"`.
+
 ## [1.9.15] - 2027-01-01
 - **Physical Spearhead Objective Layouts & 6" Printed Circles** (`module/apps/battlefield-generator.mjs`, `module/data/actor-models.mjs`, `module/canvas/auras.mjs`):
   - Replaced rectangular grid objectives with realm-aware `getObjectivesLayoutForRealm(realm)`:

@@ -73,7 +73,7 @@ export function buildCoreRulebookPages() {
             </tr>
             <tr>
               <td><strong>三段式攻防擲骰與自動扣血</strong></td>
-              <td>1. 攻擊方點武器擲出<strong>命中 &amp; 造傷骰</strong>（系統自動處理爆擊雙重命中、自動造傷、爆擊致命傷與 ±1 修正上限）<br/>2. 防守方直接在聊天室卡片勾選是否使用「全力防禦 (+1 Save)」或「無視穿甲」，點擊<strong>「擲豁免並計算傷害池」</strong><br/>3. 若有守護（Ward）可點<strong>「擲守護豁免並套用」</strong>，系統自動扣除總生命並折算陣亡模型數！（已內建防重複點擊保護，避免誤扣兩次血）。</td>
+              <td>1. 攻擊方點武器擲出<strong>命中 &amp; 造傷骰</strong>（系統自動處理爆擊雙重命中、自動造傷、爆擊致命傷與 ±1 修正上限）<br/>2. 防守方直接在聊天室卡片勾選是否使用「豁免 +1 增益」或「無視穿甲」，點擊<strong>「擲豁免並計算傷害池」</strong><br/>3. 若有守護（Ward）可點<strong>「擲守護豁免並套用」</strong>，系統自動扣除總生命並折算陣亡模型數！（已內建防重複點擊保護，避免誤扣兩次血）。</td>
             </tr>
             <tr>
               <td><strong>戰前選配編隊技能 &amp; 將領強化</strong></td>
@@ -275,7 +275,7 @@ export function buildCoreRulebookPages() {
               <td>
                 <ol>
                   <li>先結算所有「回合結束（暗紫）」技能。</li>
-                  <li><strong>判定目標點與地形控制權</strong>：在先鋒模式中，目標點為直接印在戰場板上的<strong>直徑 6"（半徑 3"）圓盤</strong>（而非大桌的 40mm + 外擴 3"），模型底盤只要接觸到圓盤即視為爭奪該目標點；加總雙方爭奪模型的控制分（Control Score），較高者奪得控制權。<strong>黏著控制 (Sticky Objectives)</strong>：控制目標點後即使單位離開，控制權仍持續保留，直到對手在某回合結束時以更高控制分奪走（或被特定轉折卡取消）！</li>
+                  <li><strong>判定目標點與地形控制權</strong>：在先鋒模式中，目標點為直接印在戰場板上的<strong>直徑 6"（半徑 3"）圓盤</strong>，模型底盤只要接觸到圓盤即視為爭奪該目標點；加總雙方爭奪模型的控制分（Control Score），較高者奪得控制權。<strong>黏著控制 (Sticky Objectives)</strong>：控制目標點後即使單位離開，控制權仍持續保留，直到對手在某回合結束時以更高控制分奪走（或被特定轉折卡取消）！</li>
                   <li><strong>計算本回合勝利點數 (VP)</strong>：
                     <ul>
                       <li>控制<strong>至少 1 個</strong>目標點：<strong>+1 VP</strong></li>
@@ -305,7 +305,7 @@ export function buildCoreRulebookPages() {
           <ul>
             <li><strong>未修正 1 永遠失敗</strong>：命中骰、造傷骰、豁免骰與守護骰擲出自然 <code>1</code> 必定失敗。</li>
             <li><strong>命中與造傷修正上限 (±1 Cap)</strong>：無論疊加多少增益與減益，命中擲骰與造傷擲骰的<strong>最終淨修正值永遠介於 <code>-1</code> 到 <code>+1</code> 之間</strong>（例如：<code>+1 命中</code> 與 <code>掩體 -1 命中</code> 抵銷為 <code>0</code>；兩個 <code>-1 命中</code> 最多仍只扣 <code>-1</code>）。</li>
-            <li><strong>豁免正修正上限 (+1 Cap)</strong>：穿甲（Rend）可以無限扣減豁免骰，但對豁免骰的<strong>正面加成（如全力防禦 +1 Save）總和最多只能將有效豁免提升 +1</strong>（且基礎豁免本身不會被改善超過卷軸數值太多，穿甲 2 配全力防禦 +1 等於淨扣 1）。</li>
+            <li><strong>豁免正修正上限 (+1 Cap)</strong>：穿甲（Rend）可以無限扣減豁免骰，但對豁免骰的<strong>正面加成（如技能／特質豁免 +1 增益）總和最多只能將有效豁免提升 +1</strong>（且穿甲 2 配豁免 +1 等於淨扣 1）。</li>
             <li><strong>傷害池與傷亡分配 (Damage Pool &amp; Allocation)</strong>：所有未豁免傷害與致命傷會先匯入「傷害池」，若目標有<strong>守護 (Ward X+)</strong>，對池中<strong>每一點傷害擲 1D6</strong> 抵銷；剩餘傷害由防守方分配給單位中的模型——<strong>一旦某個模型開始承受傷害，後續傷害必須持續分配給同一個已受傷模型，直到該模型陣亡為止</strong>！</li>
           </ul>
         </div>
