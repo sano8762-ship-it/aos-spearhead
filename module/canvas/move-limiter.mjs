@@ -581,6 +581,33 @@ export class TokenMoveLimiter {
   static _batchMovingIdsAt = 0;
   static _batchGroupResolvedAt = 0;
 
+  static getActiveMovingIds(fallbackToken = null) {
+    const ids = new Set();
+    const controlled = globalThis.canvas?.tokens?.controlled;
+    if (Array.isArray(controlled) && controlled.length > 0) {
+      const fbId = fallbackToken?.id;
+      const fbControlled = !fbId || controlled.some((t) => t?.id === fbId);
+      if (fbControlled) {
+        for (const t of controlled) {
+          if (t?.id) ids.add(t.id);
+        }
+      }
+    }
+    for (const id of TokenMoveLimiter.activeDrags.keys()) {
+      ids.add(id);
+    }
+    if (
+      TokenMoveLimiter._batchMovingIds instanceof Set &&
+      Date.now() - TokenMoveLimiter._batchMovingIdsAt < 2000
+    ) {
+      for (const id of TokenMoveLimiter._batchMovingIds) {
+        ids.add(id);
+      }
+    }
+    if (fallbackToken?.id) ids.add(fallbackToken.id);
+    return ids;
+  }
+
   static isEnforced() {
     if (TokenMoveLimiter.clientOverride !== null) {
       return Boolean(TokenMoveLimiter.clientOverride);
@@ -761,18 +788,11 @@ export class TokenMoveLimiter {
           TokenMoveLimiter._batchMovingIds?.has?.(tokenDoc.id));
 
       if (shouldCollide && !groupAlreadyResolved && tokenDoc.parent?.tokens) {
-        const batchIdsValid =
-          TokenMoveLimiter._batchMovingIds instanceof Set &&
-          Date.now() - TokenMoveLimiter._batchMovingIdsAt < 2000;
         const movingIds = options?.aosMovingIds instanceof Set
           ? options.aosMovingIds
-          : batchIdsValid
-            ? TokenMoveLimiter._batchMovingIds
-            : TokenMoveLimiter.activeDrags.size > 1
-              ? new Set(TokenMoveLimiter.activeDrags.keys())
-              : null;
+          : TokenMoveLimiter.getActiveMovingIds(tokenDoc);
         const otherDocs = Array.from(tokenDoc.parent.tokens.values()).filter(
-          (doc) => !movingIds || doc.id === tokenDoc.id || !movingIds.has(doc.id)
+          (doc) => doc.id !== tokenDoc.id && !movingIds.has(doc.id)
         );
         const rayHit = findRayFirstCollision({
           movingDoc: tokenDoc,
@@ -1012,25 +1032,26 @@ export class TokenMoveLimiter {
         Number(token.actor.system?.health?.value ?? 1) > 0 &&
         Number(token.actor.system?.models?.value ?? 1) > 0;
       if (shouldCollide) {
-        const movingIds = TokenMoveLimiter.activeDrags.size > 1
-          ? new Set(TokenMoveLimiter.activeDrags.keys())
-          : null;
+        const movingIds = TokenMoveLimiter.getActiveMovingIds(token);
         const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
-          (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
+          (doc) => doc.id !== token.document.id && !movingIds.has(doc.id)
         );
-        if (movingIds && movingIds.size > 1) {
+        if (movingIds.size > 1) {
           const dx = preCollideX - anchorX;
           const dy = preCollideY - anchorY;
           const items = [];
-          for (const [id, st] of TokenMoveLimiter.activeDrags.entries()) {
+          for (const id of movingIds) {
             const d = token.document.parent.tokens.get(id);
             if (!d) continue;
+            const st = TokenMoveLimiter.activeDrags.get(id);
+            const ox = st?.originX ?? d.x;
+            const oy = st?.originY ?? d.y;
             items.push({
               doc: d,
-              anchorX: st.originX,
-              anchorY: st.originY,
-              targetX: st.originX + dx,
-              targetY: st.originY + dy
+              anchorX: ox,
+              anchorY: oy,
+              targetX: ox + dx,
+              targetY: oy + dy
             });
           }
           const grp = computeGroupRayCollision({ items, otherDocs, ppi });
@@ -1131,25 +1152,26 @@ export class TokenMoveLimiter {
         Number(origToken.actor.system?.health?.value ?? 1) > 0 &&
         Number(origToken.actor.system?.models?.value ?? 1) > 0;
       if (shouldCollide) {
-        const movingIds = TokenMoveLimiter.activeDrags.size > 1
-          ? new Set(TokenMoveLimiter.activeDrags.keys())
-          : null;
+        const movingIds = TokenMoveLimiter.getActiveMovingIds(origToken);
         const otherDocs = Array.from(origToken.document.parent.tokens.values()).filter(
-          (doc) => !movingIds || doc.id === origToken.document.id || !movingIds.has(doc.id)
+          (doc) => doc.id !== origToken.document.id && !movingIds.has(doc.id)
         );
-        if (movingIds && movingIds.size > 1) {
+        if (movingIds.size > 1) {
           const dx = preCollideX - originX;
           const dy = preCollideY - originY;
           const items = [];
-          for (const [id, st] of TokenMoveLimiter.activeDrags.entries()) {
+          for (const id of movingIds) {
             const d = origToken.document.parent.tokens.get(id);
             if (!d) continue;
+            const st = TokenMoveLimiter.activeDrags.get(id);
+            const ox = st?.originX ?? d.x;
+            const oy = st?.originY ?? d.y;
             items.push({
               doc: d,
-              anchorX: st.originX,
-              anchorY: st.originY,
-              targetX: st.originX + dx,
-              targetY: st.originY + dy
+              anchorX: ox,
+              anchorY: oy,
+              targetX: ox + dx,
+              targetY: oy + dy
             });
           }
           const grp = computeGroupRayCollision({ items, otherDocs, ppi });
@@ -1326,11 +1348,9 @@ export class TokenMoveLimiter {
     let ghostDistInches = (spentPx + Math.hypot(limitCx - anchorCx, limitCy - anchorCy)) / ppi;
 
     if (!isUnlocked && token.document?.parent?.tokens) {
-      const movingIds = TokenMoveLimiter.activeDrags.size > 1
-        ? new Set(TokenMoveLimiter.activeDrags.keys())
-        : null;
+      const movingIds = TokenMoveLimiter.getActiveMovingIds(token);
       const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
-        (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
+        (doc) => doc.id !== token.document.id && !movingIds.has(doc.id)
       );
       const rayTargetX = isClamped ? limitX : clampedX;
       const rayTargetY = isClamped ? limitY : clampedY;
@@ -1538,9 +1558,7 @@ export class TokenMoveLimiter {
       const removed = distContainer.removeChildren();
       for (const ch of removed) ch.destroy?.({ children: true });
 
-      const movingIds = TokenMoveLimiter.activeDrags.size > 1
-        ? new Set(TokenMoveLimiter.activeDrags.keys())
-        : null;
+      const movingIds = TokenMoveLimiter.getActiveMovingIds(token);
       const mySide = token.actor?.system?.side || "";
       const candidates = [];
 
