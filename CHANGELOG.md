@@ -2,6 +2,11 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.3] - 2027-01-01
+- Clicking a unit/objective/terrain portrait now opens a large image preview (`ImagePopout` with `DialogV2` lightbox fallback, shareable with players) instead of immediately opening the file picker.
+- Added a dedicated camera icon button on editable portraits to change images, plus a zoom badge and hover glow.
+- Polished the unit sheet (`860×820` default size), widened stat wheel (`214px`, `68×68` portrait), added a live color-coded HP progress bar (`healthy` / `wounded` / `critical`), zebra/hover rows on weapon tables, and blue keyword highlighting on Tab 2 Spearhead Loadout cards.
+
 ## [1.9.2] - 2027-01-01
 - Aligned `Obscuring`, `Cover`, and `Unstable` terrain keyword hover tooltips in `module/utils/keyword-tooltips.mjs` with AoS 4.0 core rules (`Obscuring` 1" / excluded keywords / halved ranged range rounding down; `Cover` charge & `FLY` exceptions; `Unstable` >1" height restriction).
 

@@ -1,5 +1,5 @@
 # 先鋒戰棋系統 (Spearhead Skirmish Wargame System)
-**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.2`)**
+**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.3`)**
 
 > **版權與合規聲明 (Disclaimer)**  
 > 本公開儲存庫僅提供通用的桌面微縮模型戰棋規則運算、幾何底盤測距、骰子結算與戰局階段 UI 框架（MIT 授權），**不包含任何第三方廠商的官方單位數值、背景故事、商標或卡牌規則原文**。玩家可自行建立單位卷軸，或透過本系統的 `DataPackManager` 載入個人自用的 `.json` 資料包與私有擴充模組。
@@ -18,14 +18,15 @@ https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.jso
 點擊 **Install** 即可完成安裝，未來有新版亦可於後台一鍵 Check for Updates！
 
 ### 方法 B：手動解壓安裝
-下載 Release 的原始碼壓縮檔（或 `v1.9.2.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
+下載 Release 的原始碼壓縮檔（或 `v1.9.3.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
 
 ---
 
 ## 二、核心功能一覽
 
-1. **單位卷軸角色卡 (ApplicationV2 `ActorSheetV2`)**
-   - 五大核心圓盤屬性：`移動 Move"`、`生命 Health`、`豁免 Save+`、`控制 Control`、`守護 Ward+`。
+1. **單位卷軸角色卡 (ApplicationV2 `ActorSheetV2`，`860×820`)**
+   - 五大核心圓盤屬性：`移動 Move"`、`生命 Health`、`豁免 Save+`、`控制 Control`、`守護 Ward+`，搭配**即時變色生命條**（綠／橘／紅）。
+   - **點擊單位圖片看大圖 (`v1.9.3`)**：點擊單位／目標點／地形頭像直接開啟高解析度大圖預覽（支援共享給玩家）；可編輯時右上角相機圖示可更換圖片。
    - 支援存活模型數與總生命池自動折算（扣血自動換算陣亡模型數與總控制分，`Shift + 治療` 可復活模型）。
    - 支援 `將領`、`增援單位`（每場限一次一鍵滿編回場）、`編隊技能`、`將領強化` 與 JSON 單張卷軸匯入/匯出。
    - **關鍵字中文化與反藍懸停說明 (`v1.7.0` / `v1.9.0`–`v1.9.2`)**：42 項常見關鍵字繁體中文化，並於單位卡、戰局面板、聊天卡與規則日誌將關鍵字反藍，滑鼠移上即顯示浮動說明（含 `Obscuring`、`Cover`、`Unstable` 地形規則與繁中術語別名）。

@@ -23,8 +23,8 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
   static DEFAULT_OPTIONS = {
     classes: ["aos-spearhead", "sheet", "actor"],
     position: {
-      width: 800,
-      height: 780
+      width: 860,
+      height: 820
     },
     window: {
       resizable: true
@@ -35,6 +35,7 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     },
     actions: {
       switchTab: AosActorSheet.#onSwitchTab,
+      viewImage: AosActorSheet.#onViewImage,
       editImage: AosActorSheet.#onEditImage,
       createItem: AosActorSheet.#onCreateItem,
       editItem: AosActorSheet.#onEditItem,
@@ -102,6 +103,11 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       }
     );
 
+    const hpMax = Math.max(1, Number(system.health?.max ?? 1));
+    const hpVal = Math.max(0, Math.min(hpMax, Number(system.health?.value ?? 0)));
+    const healthPct = Math.round((hpVal / hpMax) * 100);
+    const healthTone = healthPct > 60 ? "healthy" : healthPct > 30 ? "wounded" : "critical";
+
     return {
       ...context,
       actor,
@@ -111,6 +117,8 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
       isObjective: actor.type === "objective",
       isTerrain: actor.type === "terrain",
       activeTab: this.activeTab,
+      healthPct,
+      healthTone,
       rangedWeapons,
       meleeWeapons,
       abilities,
@@ -184,7 +192,52 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     }
   }
 
+  static async #onViewImage(event, target) {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    const attr = target?.dataset?.srcAttr || "img";
+    const src = foundry.utils.getProperty(this.document, attr) || this.document.img;
+    if (!src) return;
+    const title = this.document.name || "單位圖片";
+    const ImagePopoutCls = foundry.applications?.apps?.ImagePopout ?? globalThis.ImagePopout;
+    if (ImagePopoutCls) {
+      try {
+        const pop = new ImagePopoutCls({
+          src,
+          window: { title },
+          uuid: this.document.uuid,
+          shareable: true
+        });
+        await pop.render({ force: true });
+        return;
+      } catch (_err) {
+        // Fallback below for older constructor signatures
+      }
+      try {
+        const legacy = new ImagePopoutCls(src, { title, shareable: true, uuid: this.document.uuid });
+        legacy.render(true);
+        return;
+      } catch (_err2) {
+        // Fallback below to DialogV2 lightbox
+      }
+    }
+    const safeSrc = foundry.utils.escapeHTML(src);
+    const safeTitle = foundry.utils.escapeHTML(title);
+    await DialogV2.wait({
+      window: { title: `${safeTitle} — 圖片預覽`, icon: "fa-solid fa-magnifying-glass-plus" },
+      position: { width: 640 },
+      content: `
+        <div class="aos-portrait-lightbox">
+          <img src="${safeSrc}" alt="${safeTitle}" />
+        </div>
+      `,
+      buttons: [{ action: "close", label: "關閉", default: true }]
+    });
+  }
+
   static async #onEditImage(event, target) {
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
     if (!this.isEditable) return;
     const attr = target.dataset.edit || "img";
     const current = foundry.utils.getProperty(this.document, attr);

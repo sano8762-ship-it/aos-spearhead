@@ -19,7 +19,13 @@
             </select>
           </div>
           <div class="stat-portrait">
-            <img src="{{actor.img}}" alt="{{actor.name}}" data-action="editImage" data-edit="img" />
+            <img src="{{actor.img}}" alt="{{actor.name}}" data-action="viewImage" title="點擊檢視大圖" />
+            <span class="portrait-zoom-badge" title="點擊檢視大圖"><i class="fa-solid fa-magnifying-glass-plus"></i></span>
+            {{#if editable}}
+              <button type="button" class="portrait-edit-btn" data-action="editImage" data-edit="img" title="更換圖片">
+                <i class="fa-solid fa-camera"></i>
+              </button>
+            {{/if}}
           </div>
           <div class="stat-cell stat-health" title="每模型生命屬性 Wounds per Model">
             <span class="stat-label">生命 HEALTH</span>
@@ -92,6 +98,11 @@
           <div class="pool-group total-control-box">
             <label>總控制分</label>
             <div class="control-score-pill">{{system.totalControlScore}}</div>
+          </div>
+
+          <div class="aos-hp-progress" title="剩餘生命比例 {{healthPct}}%">
+            <div class="aos-hp-fill tone-{{healthTone}}" style="width: {{healthPct}}%;"></div>
+            <span class="aos-hp-text">{{system.health.value}} / {{system.health.max}} HP ({{healthPct}}%)</span>
           </div>
         </div>
 
@@ -474,8 +485,8 @@
                 <div class="ab-content">
                   <h4 class="ab-name">{{ab.name}}</h4>
                   {{#if ab.system.oncePerLabel}}<div class="ab-once">{{ab.system.oncePerLabel}}</div>{{/if}}
-                  {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{ab.system.declare}}}</div>{{/if}}
-                  <div class="ab-effect"><strong>效果：</strong>{{{ab.system.effect}}}</div>
+                  {{#if ab.system.declare}}<div class="ab-declare"><strong>宣告：</strong>{{{kwHighlight ab.system.declare}}}</div>{{/if}}
+                  <div class="ab-effect"><strong>效果：</strong>{{{kwHighlight ab.system.effect}}}</div>
                 </div>
               </article>
             {{else}}
@@ -594,7 +605,15 @@
     <!-- ==================== OBJECTIVE MARKER SHEET ==================== -->
     <div class="aos-simple-sheet">
       <header class="aos-simple-header">
-        <img src="{{actor.img}}" alt="{{actor.name}}" data-action="editImage" data-edit="img" />
+        <div class="stat-portrait simple-portrait">
+          <img src="{{actor.img}}" alt="{{actor.name}}" data-action="viewImage" title="點擊檢視大圖" />
+          <span class="portrait-zoom-badge" title="點擊檢視大圖"><i class="fa-solid fa-magnifying-glass-plus"></i></span>
+          {{#if editable}}
+            <button type="button" class="portrait-edit-btn" data-action="editImage" data-edit="img" title="更換圖片">
+              <i class="fa-solid fa-camera"></i>
+            </button>
+          {{/if}}
+        </div>
         <div style="flex:1;">
           <input class="aos-unit-name" type="text" name="name" value="{{actor.name}}" />
           <p class="aos-rule-hint">先鋒軍標準 40mm 目標點（中心直徑 {{system.baseInches}}" + 外擴 {{system.contestRangeInches}}" 爭奪光環 = 總直徑 {{system.totalDiameterInches}}"）</p>
@@ -638,7 +657,15 @@
     <!-- ==================== TERRAIN FEATURE SHEET ==================== -->
     <div class="aos-simple-sheet">
       <header class="aos-simple-header">
-        <img src="{{actor.img}}" alt="{{actor.name}}" data-action="editImage" data-edit="img" />
+        <div class="stat-portrait simple-portrait">
+          <img src="{{actor.img}}" alt="{{actor.name}}" data-action="viewImage" title="點擊檢視大圖" />
+          <span class="portrait-zoom-badge" title="點擊檢視大圖"><i class="fa-solid fa-magnifying-glass-plus"></i></span>
+          {{#if editable}}
+            <button type="button" class="portrait-edit-btn" data-action="editImage" data-edit="img" title="更換圖片">
+              <i class="fa-solid fa-camera"></i>
+            </button>
+          {{/if}}
+        </div>
         <div style="flex:1;">
           <input class="aos-unit-name" type="text" name="name" value="{{actor.name}}" />
           <p class="aos-rule-hint">{{system.traitsSummary}}</p>
