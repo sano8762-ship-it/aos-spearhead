@@ -717,30 +717,21 @@ export class TokenMoveLimiter {
         const otherDocs = Array.from(tokenDoc.parent.tokens.values()).filter(
           (doc) => !movingIds || doc.id === tokenDoc.id || !movingIds.has(doc.id)
         );
-        const res = resolveUnitCollision({
+        const rayHit = findRayFirstCollision({
           movingDoc: tokenDoc,
-          origX,
-          origY,
+          anchorX: origX,
+          anchorY: origY,
           targetX: destX,
           targetY: destY,
           otherDocs,
           ppi
         });
 
-        if (res.collided) {
-          let finalX = res.x;
-          let finalY = res.y;
-          // Ensure push-out does not exceed move budget if capped
-          if (enforceMoveCap && Math.hypot(finalX - origX, finalY - origY) > maxMovePx + 0.75) {
-            finalX = origX;
-            finalY = origY;
-          } else if (res.stillOverlapping) {
-            finalX = origX;
-            finalY = origY;
-          }
-          changed.x = finalX;
-          changed.y = finalY;
-          TokenMoveLimiter.notifyCollisionOnce(actor.name);
+        if (rayHit.blocked) {
+          changed.x = Math.round(rayHit.x);
+          changed.y = Math.round(rayHit.y);
+          const distIn = (rayHit.distPx / ppi).toFixed(2);
+          TokenMoveLimiter.notifyCollisionOnce(actor.name, distIn);
         }
       }
     });
@@ -793,11 +784,12 @@ export class TokenMoveLimiter {
     ui.notifications?.warn(`🚫 【${unitName}】不合規放置（${ruleLabel}）${detail}（按住 Alt 可暫時忽略）`);
   }
 
-  static notifyCollisionOnce(unitName) {
+  static notifyCollisionOnce(unitName, distIn = "") {
     const now = Date.now();
     if (now - TokenMoveLimiter._lastToastAt < 1800) return;
     TokenMoveLimiter._lastToastAt = now;
-    ui.notifications?.warn(`🚫 【${unitName}】底盤不能與其他單位重疊！已自動彈開至邊緣（按住 Alt 可暫時忽略碰撞）。`);
+    const dStr = distIn ? `，已停在極限距離 ${distIn}"` : "，已停在碰撞邊緣";
+    ui.notifications?.warn(`🧱 【${unitName}】前方底盤碰撞阻擋${dStr}（按住 Alt 可暫時忽略碰撞）。`);
   }
 
   static notifyClampedOnce(unitName, label) {
