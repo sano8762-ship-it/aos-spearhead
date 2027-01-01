@@ -1,6 +1,7 @@
 import { SPEARHEAD_BOARD, SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
 import { getPixelsPerInch } from "./measurement.mjs";
 import { validateTokenPlacement } from "./deployment-validator.mjs";
+import { evaluateUnitTerrainStatus } from "./terrain-geometry.mjs";
 
 /**
  * Determine the single-drag movement allowance (in inches) for an Actor.
@@ -1728,6 +1729,93 @@ export class TokenMoveLimiter {
           pill.addChild(dTxt);
           pill.position.set((item.sx + item.ex) / 2, (item.sy + item.ey) / 2);
           distContainer.addChild(pill);
+        }
+      }
+
+      // 7. Live Rotated L-Shape / Rectangle Terrain Cover, Obscuring & Unstable Indicator
+      const terrainDocs = Array.from(token.document.parent.tokens.values()).filter(
+        (d) => d?.actor?.type === "terrain"
+      );
+      if (terrainDocs.length > 0) {
+        const kwText = (token.actor?.system?.keywords || []).join(" ");
+        const isFlying = /\bFLY\b|飛行/i.test(kwText);
+        const tStatus = evaluateUnitTerrainStatus({
+          cx: clampedCx,
+          cy: clampedCy,
+          rx,
+          ry,
+          terrainDocs,
+          ppi,
+          isFlying
+        });
+        if (tStatus.nearestPt && tStatus.nearestDistIn <= 3.0) {
+          const tGfx = new PIXI.Graphics();
+          distContainer.addChild(tGfx);
+          const col = tStatus.onUnstable
+            ? 0xef4444
+            : tStatus.hasObscuring
+              ? 0xf59e0b
+              : tStatus.hasCover
+                ? 0x10b981
+                : 0x94a3b8;
+          const fillHex = tStatus.onUnstable
+            ? "#fecaca"
+            : tStatus.hasObscuring
+              ? "#fde68a"
+              : tStatus.hasCover
+                ? "#a7f3d0"
+                : "#e2e8f0";
+
+          if (tStatus.unitPt && tStatus.nearestDistIn > 0.05) {
+            drawDashedLine(
+              tGfx,
+              tStatus.unitPt.x,
+              tStatus.unitPt.y,
+              tStatus.nearestPt.x,
+              tStatus.nearestPt.y,
+              { dashPx: 4, gapPx: 3, width: 1.75, color: col, alpha: 0.9 }
+            );
+          }
+
+          let tLabel = "";
+          if (tStatus.onUnstable) {
+            tLabel = "⚠️ 不穩地形 (重疊)";
+          } else if (tStatus.hasObscuring && tStatus.hasCover) {
+            tLabel = `🌫️ 遮蔽+掩蔽 (${tStatus.nearestDistIn.toFixed(1)}")`;
+          } else if (tStatus.hasCover) {
+            tLabel = `🛡️ 掩蔽 (${tStatus.nearestDistIn.toFixed(1)}")`;
+          } else {
+            tLabel = `🧱 地形 ${tStatus.nearestDistIn.toFixed(1)}"`;
+          }
+
+          const tStyle = new PIXI.TextStyle({
+            fontFamily: "Signika, Noto Sans TC, sans-serif",
+            fontSize: 11,
+            fontWeight: "bold",
+            fill: fillHex,
+            stroke: "#0f172a",
+            strokeThickness: 2.5
+          });
+          const tTxt = new PIXI.Text(tLabel, tStyle);
+          tTxt.anchor?.set?.(0.5, 0.5);
+          const tBg = new PIXI.Graphics();
+          const tbw = (tTxt.width || tLabel.length * 7) + 10;
+          const tbh = (tTxt.height || 14) + 5;
+          if (typeof tBg.beginFill === "function") {
+            tBg.lineStyle(1, col, 0.95);
+            tBg.beginFill(0x0f172a, 0.88);
+            tBg.drawRoundedRect(-tbw / 2, -tbh / 2, tbw, tbh, 4);
+            tBg.endFill();
+          } else if (typeof tBg.roundRect === "function") {
+            tBg.roundRect(-tbw / 2, -tbh / 2, tbw, tbh, 4);
+            tBg.fill({ color: 0x0f172a, alpha: 0.88 });
+            tBg.stroke({ width: 1, color: col, alpha: 0.95 });
+          }
+          const tPill = new PIXI.Container();
+          tPill.addChild(tBg);
+          tPill.addChild(tTxt);
+          tPill.position.set(clampedCx, clampedCy + Math.max(rx, ry) + 16);
+          distContainer.addChild(tPill);
         }
       }
     }

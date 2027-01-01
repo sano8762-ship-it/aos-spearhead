@@ -1,5 +1,6 @@
 import { SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
 import { getPixelsPerInch } from "./measurement.mjs";
+import { getTerrainLocalPolygon } from "./terrain-geometry.mjs";
 
 /**
  * PIXI v7 / v8 compatible ellipse drawing helper.
@@ -147,12 +148,28 @@ export class TokenAuras {
         fillAlpha: 0.14
       });
     } else if (actor.type === "terrain") {
-      // Subtle terrain bounding box outline so L-shaped transparent cutouts stay crisp
-      if (typeof g.lineStyle === "function") {
-        g.lineStyle(1.5, 0xc8c0a0, 0.35);
-        g.beginFill(0x52523a, 0.05);
-        g.drawRoundedRect(-rx, -ry, wPx, hPx, 10);
-        g.endFill();
+      // Exact L-shaped / rectangular terrain footprint polygon (rotates with g.rotation)
+      const polyPts = getTerrainLocalPolygon(token.document, ppi);
+      const flat = [];
+      for (const p of polyPts) flat.push(p.x, p.y);
+      const isSelected = Boolean(token.controlled || token.hover);
+      const strokeColor = actor.system?.obscuring ? 0xf59e0b : 0xc8c0a0;
+      const strokeAlpha = isSelected ? 0.85 : 0.42;
+      const fillAlpha = isSelected ? 0.14 : 0.06;
+
+      if (flat.length >= 6) {
+        if (typeof g.lineStyle === "function") {
+          // PIXI v7
+          g.lineStyle(isSelected ? 2 : 1.5, strokeColor, strokeAlpha);
+          g.beginFill(strokeColor, fillAlpha);
+          g.drawPolygon(flat);
+          g.endFill();
+        } else if (typeof g.poly === "function") {
+          // PIXI v8 (FVTT v14)
+          g.poly(flat, true);
+          g.fill({ color: strokeColor, alpha: fillAlpha });
+          g.stroke({ width: isSelected ? 2 : 1.5, color: strokeColor, alpha: strokeAlpha });
+        }
       }
     }
   }
