@@ -1,6 +1,7 @@
 import { MM_PER_INCH, SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { TableManager } from "./table-manager.mjs";
+import { show3DDice } from "../utils/integrations.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -192,9 +193,11 @@ export class BattlefieldGenerator {
       }
     }
 
-    const optionsHtml = realmOptions
-      .map((o) => `<option value="${foundry.utils.escapeHTML(o.value)}">${foundry.utils.escapeHTML(o.label)}</option>`)
-      .join("");
+    const optionsHtml =
+      `<option value="random" selected>🎲 擲骰隨機決定戰場環境面（建立時自動擲骰）</option>` +
+      realmOptions
+        .map((o) => `<option value="${foundry.utils.escapeHTML(o.value)}">${foundry.utils.escapeHTML(o.label)}</option>`)
+        .join("");
 
     const boardOptionsHtml =
       `<option value="auto">自動依界域搭配高畫質底板（推薦）</option>` +
@@ -212,12 +215,78 @@ export class BattlefieldGenerator {
         )
         .join("") + `<option value="new">➕ 自動新增一張新對戰桌次並綁定</option>`;
 
+    const runCreateWithOptionalRoll = async (form, forceRoll = false) => {
+      const f = form.elements;
+      const targetTableId = f.tableId.value || "table-1";
+      const sceneName = f.sceneName.value.trim() || "Spearhead Battlefield";
+      const boardId = f.boardId.value || "auto";
+      const spawnTerrain = f.spawnTerrain.checked;
+
+      let chosenPackRealm = f.packRealm.value || "random";
+      let chosenDeploy = f.deployment.value || "random";
+      const rollLogs = [];
+
+      if ((forceRoll || chosenPackRealm === "random") && realmOptions.length > 0) {
+        const dieSides = Math.max(2, realmOptions.length);
+        const rRealm = await new foundry.dice.Roll(`1d${dieSides}`).evaluate();
+        await show3DDice(rRealm);
+        const idx = Math.max(0, Math.min(realmOptions.length - 1, (rRealm.total || 1) - 1));
+        chosenPackRealm = realmOptions[idx].value;
+        rollLogs.push(`戰場環境面：擲出 <strong>${rRealm.total}</strong> / 1D${dieSides} → <strong>${foundry.utils.escapeHTML(realmOptions[idx].label)}</strong>`);
+      }
+
+      if (forceRoll || chosenDeploy === "random") {
+        const rDep = await new foundry.dice.Roll("1d6").evaluate();
+        await show3DDice(rDep);
+        chosenDeploy = rDep.total % 2 === 1 ? "horizontal" : "diagonal";
+        const depLabel = chosenDeploy === "horizontal" ? "對邊部署 Horizontal" : "斜邊部署 Diagonal";
+        rollLogs.push(`部署方式：擲出 <strong>${rDep.total}</strong> / 1D6（單數對邊／雙數斜邊）→ <strong>${depLabel}</strong>`);
+      }
+
+      const [battlepackId, realm] = (chosenPackRealm || "standard::aqshy").split("::");
+      const pickedLabel = realmOptions.find((o) => o.value === chosenPackRealm)?.label || `${battlepackId} — ${realm}`;
+
+      if (rollLogs.length > 0) {
+        await ChatMessage.create({
+          speaker: ChatMessage.getSpeaker({ alias: "戰場擲骰系統" }),
+          flags: {
+            [SYSTEM_ID]: {
+              tableId: targetTableId === "new" ? activeTid : targetTableId,
+              msgType: "system"
+            }
+          },
+          content: `
+            <div class="aos-chat-card">
+              <div class="aos-card-hdr" style="background:linear-gradient(90deg,#5b3a17,#2b1c0e);">
+                <i class="fa-solid fa-dice"></i> 戰場擲骰決定結果
+              </div>
+              <div class="aos-card-body">
+                ${rollLogs.map((l) => `<p style="margin:3px 0;">${l}</p>`).join("")}
+                <p style="margin:6px 0 0;font-size:11px;color:#5b503f;">※ 開局完成兩方就位後，仍可在「先後攻擲骰」流程中調整或重選。</p>
+              </div>
+            </div>
+          `
+        });
+        ui.notifications.info(`🎲 擲骰決定戰場：${pickedLabel}`);
+      }
+
+      await BattlefieldGenerator.generateScene({
+        tableId: targetTableId,
+        sceneName,
+        battlepackId,
+        realm,
+        boardId,
+        deployment: chosenDeploy === "diagonal" ? "diagonal" : "horizontal",
+        spawnTerrain
+      });
+    };
+
     return DialogV2.wait({
       window: {
         title: "一鍵生成先鋒戰棋標準戰場 (30\" × 22.4\")",
         icon: "fa-solid fa-map"
       },
-      position: { width: 520 },
+      position: { width: 540 },
       content: `
         <div class="aos-form-grid">
           <p class="aos-rule-hint">將自動建立無網格（Gridless, 100px = 1"）、開啟<strong>全玩家獨立進入權限（多桌玩家可同時待在不同地圖互不拉扯）</strong>的 <strong>30" × 22.4"</strong> 標準戰場，並標示各祭壇目標點與地形！</p>
@@ -232,7 +301,7 @@ export class BattlefieldGenerator {
             <input type="text" name="sceneName" value="先鋒標準戰場 (30x22.4)" />
           </div>
           <div class="form-group">
-            <label>選擇對戰包與戰場環境面 Battlefield Side（由防守方選擇）</label>
+            <label>選擇對戰包與戰場環境面 Battlefield Side（預設擲骰隨機，亦可手動指定）</label>
             <select name="packRealm">
               ${optionsHtml}
             </select>
@@ -244,10 +313,11 @@ export class BattlefieldGenerator {
             </select>
           </div>
           <div class="form-group">
-            <label>預設部署方式 Deployment（開局決定先後攻時可隨時切換對邊／斜邊）</label>
+            <label>預設部署方式 Deployment（可擲骰隨機或開局決定先後攻時切換對邊／斜邊）</label>
             <select name="deployment">
-              <option value="horizontal">對邊部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
-              <option value="diagonal">斜邊部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
+              <option value="random" selected>🎲 擲骰隨機決定部署方式（1D6：單數對邊／雙數斜邊）</option>
+              <option value="horizontal">對邊部署 Horizontal（上下領土對峙，距中線單邊 6"／總寬 12" 緩衝帶）</option>
+              <option value="diagonal">斜邊部署 Diagonal（斜角領土對峙，斜向單邊 6"／總寬 12" 緩衝帶）</option>
             </select>
           </div>
           <label style="display:flex;align-items:center;gap:6px;margin-top:6px;">
@@ -259,22 +329,16 @@ export class BattlefieldGenerator {
       buttons: [
         {
           action: "create",
-          label: "建立並切換至戰場 Generate Scene",
+          label: "建立並切換至戰場",
           icon: "fa-solid fa-wand-magic-sparkles",
           default: true,
-          callback: async (event, button) => {
-            const f = button.form.elements;
-            const [battlepackId, realm] = (f.packRealm.value || "standard::aqshy").split("::");
-            await BattlefieldGenerator.generateScene({
-              tableId: f.tableId.value || "table-1",
-              sceneName: f.sceneName.value.trim() || "Spearhead Battlefield",
-              battlepackId,
-              realm,
-              boardId: f.boardId.value || "auto",
-              deployment: f.deployment.value,
-              spawnTerrain: f.spawnTerrain.checked
-            });
-          }
+          callback: async (event, button) => runCreateWithOptionalRoll(button.form, false)
+        },
+        {
+          action: "rollCreate",
+          label: "🎲 全部擲骰隨機建立",
+          icon: "fa-solid fa-dice",
+          callback: async (event, button) => runCreateWithOptionalRoll(button.form, true)
         },
         {
           action: "cancel",

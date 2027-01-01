@@ -720,6 +720,29 @@
   color: #3d3324;
 }
 
+/* FVTT v14 DialogV2 uses a dark modal surface: keep form labels & hints crisp and readable */
+.application.dialog .aos-form-grid label,
+.dialog .aos-form-grid label,
+.dialog-content .aos-form-grid label,
+.application.dialog .aos-checkbox-grid label,
+.dialog .aos-checkbox-grid label {
+  color: #f3e8d2;
+}
+.application.dialog .aos-form-grid .aos-rule-hint,
+.dialog .aos-form-grid .aos-rule-hint,
+.dialog-content .aos-form-grid .aos-rule-hint,
+.application.dialog .aos-rule-hint,
+.dialog .aos-rule-hint {
+  color: #d8cbb2;
+}
+.application.dialog .aos-form-grid .aos-rule-hint strong,
+.dialog .aos-form-grid .aos-rule-hint strong,
+.dialog-content .aos-form-grid .aos-rule-hint strong,
+.application.dialog .aos-form-grid label strong,
+.dialog .aos-form-grid label strong {
+  color: #f6d57a;
+}
+
 .aos-checkbox-grid {
   display: grid;
   grid-template-columns: 1fr;

@@ -1189,17 +1189,21 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         null;
       const curBg = BattlefieldGenerator.getSceneBackgroundSrc(scene);
 
-      const realmOptionsHtml = realms
-        .map(
-          (r) =>
-            `<option value="${foundry.utils.escapeHTML(r.id)}" ${r.id === state.realm ? "selected" : ""}>${foundry.utils.escapeHTML(r.label)}</option>`
-        )
-        .join("");
+      const realmOptionsHtml =
+        `<option value="random">🎲 擲骰隨機決定場地界域面（自動擲骰）</option>` +
+        realms
+          .map(
+            (r) =>
+              `<option value="${foundry.utils.escapeHTML(r.id)}" ${r.id === state.realm ? "selected" : ""}>${foundry.utils.escapeHTML(r.label)}</option>`
+          )
+          .join("");
 
-      const boardOptionsHtml = BATTLEMAT_BOARDS.map((b) => {
-        const sel = (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
-        return `<option value="${foundry.utils.escapeHTML(b.id)}" ${sel}>${foundry.utils.escapeHTML(b.label)}</option>`;
-      }).join("");
+      const boardOptionsHtml =
+        `<option value="random">🎲 擲骰隨機決定戰場底板（自動擲骰）</option>` +
+        BATTLEMAT_BOARDS.map((b) => {
+          const sel = (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
+          return `<option value="${foundry.utils.escapeHTML(b.id)}" ${sel}>${foundry.utils.escapeHTML(b.label)}</option>`;
+        }).join("");
 
       const slotAName = (tbl?.attackerUserId && globalThis.game?.users?.get?.(tbl.attackerUserId)?.name) || state.sides.attacker.label || "玩家 A";
       const slotBName = (tbl?.defenderUserId && globalThis.game?.users?.get?.(tbl.defenderUserId)?.name) || state.sides.defender.label || "玩家 B";
@@ -1214,7 +1218,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           title: `開局選擇：由贏家【${winnerName}】決定攻守與先後攻`,
           icon: "fa-solid fa-dice"
         },
-        position: { width: 540 },
+        position: { width: 560 },
         content: `
           <div class="aos-form-grid">
             <p class="aos-rule-hint" style="margin:0 0 6px;">
@@ -1228,20 +1232,21 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
               </select>
             </div>
             <div class="form-group">
-              <label>② 防守方選擇場地界域面 Realm Side</label>
+              <label>② 場地界域面 Realm Side（防守方選擇或擲骰隨機）</label>
               <select name="realm">
                 ${realmOptionsHtml}
               </select>
             </div>
             <div class="form-group">
-              <label>③ 防守方選擇戰場底板風格 Battlemat Board</label>
+              <label>③ 戰場底板風格 Battlemat Board（防守方選擇或擲骰隨機）</label>
               <select name="boardId">
                 ${boardOptionsHtml}
               </select>
             </div>
             <div class="form-group">
-              <label>④ 防守方選擇部署方式 Deployment（確認後立即顯示可部署區域）</label>
+              <label>④ 部署方式 Deployment（防守方選擇或擲骰隨機，確認後立即顯示可部署區域）</label>
               <select name="deployment">
+                <option value="random">🎲 擲骰隨機決定部署方式（1D6：單數對邊／雙數斜邊）</option>
                 <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，距中線單邊 6"／總寬 12" 緩衝帶）</option>
                 <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向單邊 6"／總寬 12" 緩衝帶）</option>
               </select>
@@ -1268,8 +1273,26 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
                 swapSides: winnerRole !== winnerSide,
                 realm: f.realm.value || state.realm,
                 boardId: f.boardId.value || "ash",
-                deployment: f.deployment.value === "diagonal" ? "diagonal" : "horizontal",
-                firstTurnSide: f.firstTurnSide.value === "defender" ? "defender" : "attacker"
+                deployment: f.deployment.value || curDeploy,
+                firstTurnSide: f.firstTurnSide.value === "defender" ? "defender" : "attacker",
+                forceRollBattlefield: false
+              };
+            }
+          },
+          {
+            action: "rollBattlefield",
+            label: "🎲 擲骰決定場地與部署",
+            icon: "fa-solid fa-dice",
+            callback: (ev, btn) => {
+              const f = btn.form.elements;
+              const winnerRole = f.winnerRole.value === "defender" ? "defender" : "attacker";
+              return {
+                swapSides: winnerRole !== winnerSide,
+                realm: "random",
+                boardId: "random",
+                deployment: "random",
+                firstTurnSide: f.firstTurnSide.value === "defender" ? "defender" : "attacker",
+                forceRollBattlefield: true
               };
             }
           },
@@ -1278,6 +1301,24 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       });
 
       if (!result || typeof result !== "object") return;
+
+      if (result.forceRollBattlefield || result.realm === "random") {
+        const sides = Math.max(2, realms.length);
+        const r = await new foundry.dice.Roll(`1d${sides}`).evaluate();
+        await show3DDice(r);
+        result.realm = realms[Math.max(0, Math.min(realms.length - 1, (r.total || 1) - 1))].id;
+      }
+      if (result.forceRollBattlefield || result.boardId === "random") {
+        const sides = Math.max(2, BATTLEMAT_BOARDS.length);
+        const r = await new foundry.dice.Roll(`1d${sides}`).evaluate();
+        await show3DDice(r);
+        result.boardId = BATTLEMAT_BOARDS[Math.max(0, Math.min(BATTLEMAT_BOARDS.length - 1, (r.total || 1) - 1))].id;
+      }
+      if (result.forceRollBattlefield || result.deployment === "random") {
+        const r = await new foundry.dice.Roll("1d6").evaluate();
+        await show3DDice(r);
+        result.deployment = r.total % 2 === 1 ? "horizontal" : "diagonal";
+      }
 
       await TableManager.updateConfig((cfg) => {
         const t = cfg.tables[tid];

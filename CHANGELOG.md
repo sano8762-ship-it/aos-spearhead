@@ -2,6 +2,12 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.14] - 2027-01-01
+- Fixed dark-on-dark label and hint contrast inside FVTT v14 `DialogV2` modals (`styles/aos-spearhead.css`): labels render warm ivory (`#f3e8d2`), hints render `#d8cbb2`, and `<strong>` highlights render `#f6d57a`.
+- Added **dice-rolled battlefield selection** (`module/apps/battlefield-generator.mjs`, `module/apps/battle-tracker.mjs`):
+  - `BattlefieldGenerator.promptCreateScene` now defaults `packRealm` and `deployment` to `🎲 擲骰隨機決定` (with manual override still available), adds a `🎲 全部擲骰隨機建立` button, triggers `show3DDice()` when rolling, and posts the rolled result to that table's chat.
+  - Round 1 Roll-Off setup dialog (`finalizePriorityRollOff`) now also offers `🎲 擲骰隨機決定` for `realm`, `boardId`, and `deployment`, plus a `🎲 擲骰決定場地與部署` button.
+
 ## [1.9.13] - 2027-01-01
 - Replaced large terrain texture (`assets/terrain/terrain-large.webp`) with an original transparent RGBA **top-down L-shaped stone ruin wall** (`579×567`) matching physical Spearhead terrain silhouettes.
 - Shrunk default terrain closer to physical scale and placed inside official legal terrain coordinates (`>3"` from long edges and enemy territory, clear of `40mm` objective markers): Large L-wall `4.0" × 4.0"` at `(3.4", 5.4")` / `(26.6", 17.0")`, Small wall `3.2" × 1.5"` at `(26.6", 5.6")` / `(3.4", 16.8")`.
