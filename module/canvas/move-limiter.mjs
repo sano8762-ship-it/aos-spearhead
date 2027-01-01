@@ -319,6 +319,97 @@ export function resolveUnitCollision({
   };
 }
 
+/**
+ * Find the earliest point along ray `(anchorX, anchorY) -> (targetX, targetY)` where the moving
+ * unit's base first touches any other living unit's base. Used to keep the Limit Ghost from
+ * overlapping other models while showing the exact reachable distance along that ray.
+ */
+export function findRayFirstCollision({
+  movingDoc,
+  anchorX,
+  anchorY,
+  targetX,
+  targetY,
+  otherDocs,
+  ppi
+}) {
+  const mover = getTokenBaseRadiiPx(movingDoc, ppi);
+  const startCx = anchorX + mover.boxW / 2;
+  const startCy = anchorY + mover.boxH / 2;
+  const endCx = targetX + mover.boxW / 2;
+  const endCy = targetY + mover.boxH / 2;
+  const dx = endCx - startCx;
+  const dy = endCy - startCy;
+  const segLen = Math.hypot(dx, dy);
+
+  if (segLen < 0.5) {
+    return { x: targetX, y: targetY, cx: endCx, cy: endCy, blocked: false, distPx: segLen, t: 1 };
+  }
+
+  const ux = dx / segLen;
+  const uy = dy / segLen;
+  let bestT = 1;
+  let blocked = false;
+  let hitName = "";
+
+  for (const doc of otherDocs || []) {
+    if (!doc || doc.id === movingDoc.id) continue;
+    const act = doc.actor;
+    if (!act || act.type !== "unit") continue;
+    const hp = Number(act.system?.health?.value ?? 1);
+    const models = Number(act.system?.models?.value ?? 1);
+    if (hp <= 0 || models <= 0) continue;
+    if (act.getFlag?.(SYSTEM_ID, "isBattlefieldToken")) continue;
+
+    const obs = getTokenBaseRadiiPx(doc, ppi);
+    const obsCx = doc.x + obs.boxW / 2;
+    const obsCy = doc.y + obs.boxH / 2;
+
+    const rMover = getEffectiveRadiusAlongDir(mover.rx, mover.ry, ux, uy);
+    const rObs = getEffectiveRadiusAlongDir(obs.rx, obs.ry, ux, uy);
+    const minDist = rMover + rObs + 0.5;
+
+    // Solve |(startCx + t*dx) - obsCx|^2 = minDist^2 for smallest t in [0, 1]
+    const fx = startCx - obsCx;
+    const fy = startCy - obsCy;
+    const a = dx * dx + dy * dy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - minDist * minDist;
+
+    // Already touching/overlapping at start: check if moving further inward
+    if (c <= 0) {
+      if (b < 0) {
+        bestT = 0;
+        blocked = true;
+        hitName = act.name || "";
+      }
+      continue;
+    }
+
+    const disc = b * b - 4 * a * c;
+    if (disc < 0) continue;
+    const tHit = (-b - Math.sqrt(disc)) / (2 * a);
+    if (tHit >= 0 && tHit < bestT) {
+      bestT = tHit;
+      blocked = true;
+      hitName = act.name || "";
+    }
+  }
+
+  const finalCx = startCx + dx * bestT;
+  const finalCy = startCy + dy * bestT;
+  return {
+    x: finalCx - mover.boxW / 2,
+    y: finalCy - mover.boxH / 2,
+    cx: finalCx,
+    cy: finalCy,
+    blocked,
+    hitName,
+    distPx: segLen * bestT,
+    t: bestT
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /*  PIXI v7 / v8 Compatible Dashed Geometry Drawing Helpers           */
 /* ------------------------------------------------------------------ */
@@ -974,11 +1065,38 @@ export class TokenMoveLimiter {
     const clampedCy = clampedY + ry;
     const rawCx = rawX + rx;
     const rawCy = rawY + ry;
-    const limitCx = limitX + rx;
-    const limitCy = limitY + ry;
+    let limitCx = limitX + rx;
+    let limitCy = limitY + ry;
+    let ghostBlocked = false;
+    let ghostDistInches = (spentPx + Math.hypot(limitCx - anchorCx, limitCy - anchorCy)) / ppi;
 
-    const primaryColor = isUnlocked ? 0x22c55e : isClamped ? 0xf97316 : 0x38bdf8;
-    const accentColor = isUnlocked ? 0x86efac : isClamped ? 0xef4444 : 0xfbbf24;
+    if (!isUnlocked && token.document?.parent?.tokens) {
+      const otherDocs = Array.from(token.document.parent.tokens.values());
+      const rayHit = findRayFirstCollision({
+        movingDoc: token.document,
+        anchorX,
+        anchorY,
+        targetX: limitX,
+        targetY: limitY,
+        otherDocs,
+        ppi
+      });
+      if (rayHit.blocked) {
+        limitCx = rayHit.cx;
+        limitCy = rayHit.cy;
+        ghostBlocked = true;
+        ghostDistInches = (spentPx + rayHit.distPx) / ppi;
+      }
+    }
+
+    const primaryColor = isUnlocked
+      ? 0x22c55e
+      : ghostBlocked
+        ? 0xef4444
+        : isClamped
+          ? 0xf97316
+          : 0x38bdf8;
+    const accentColor = isUnlocked ? 0x86efac : ghostBlocked || isClamped ? 0xef4444 : 0xfbbf24;
 
     const { gfx, ghostSprite, rimGfx, labelContainer, labelBg, labelText } = node;
     gfx.clear();
@@ -1117,11 +1235,14 @@ export class TokenMoveLimiter {
     if (isUnlocked) {
       badgeStr = `🔓 自由擺放 ${rawTotalInches.toFixed(2)}" (移動參考 ${allowance.baseMove}")`;
       labelText.style.fill = "#bbf7d0";
+    } else if (ghostBlocked) {
+      badgeStr = `🧱 碰撞阻擋 ${ghostDistInches.toFixed(2)}" (原極限 ${maxInches.toFixed(1)}") ｜ 目前 ${totalMovedInches.toFixed(2)}"`;
+      labelText.style.fill = "#fecaca";
     } else if (isClamped) {
       badgeStr = `🔒 已達極限 ${maxInches.toFixed(2)}" (${allowance.label})`;
       labelText.style.fill = "#fed7aa";
     } else {
-      badgeStr = `👻 極限 ${maxInches.toFixed(1)}" ｜ 目前 ${totalMovedInches.toFixed(2)}" (${allowance.label})`;
+      badgeStr = `👻 虛影 ${ghostDistInches.toFixed(2)}" ｜ 目前 ${totalMovedInches.toFixed(2)}" / ${maxInches.toFixed(1)}"`;
       labelText.style.fill = "#e0f2fe";
     }
 
