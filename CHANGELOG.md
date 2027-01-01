@@ -2,6 +2,11 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.13] - 2027-01-01
+- Replaced large terrain texture (`assets/terrain/terrain-large.webp`) with an original transparent RGBA **top-down L-shaped stone ruin wall** (`579×567`) matching physical Spearhead terrain silhouettes.
+- Shrunk default terrain closer to physical scale and placed inside official legal terrain coordinates (`>3"` from long edges and enemy territory, clear of `40mm` objective markers): Large L-wall `4.0" × 4.0"` at `(3.4", 5.4")` / `(26.6", 17.0")`, Small wall `3.2" × 1.5"` at `(26.6", 5.6")` / `(3.4", 16.8")`.
+- Softened outer `3"` objective contest aura ring (`strokeWidth: 1.5, strokeAlpha: 0.38, fillAlpha: 0.04`) and terrain bounding box outline (`strokeAlpha: 0.35, fillAlpha: 0.05`) in `module/canvas/auras.mjs` so L-wall silhouette and legal terrain placement read clearly.
+
 ## [1.9.12] - 2027-01-01
 - Added **`removeScene`** option (**checked by default** in the GM Reset Table dialog) to `TableManager.resetEntireTable`: resetting a table now unbinds and deletes its linked battlefield Scene cleanly so you can generate a fresh board for the next match.
 

@@ -138,13 +138,13 @@ export class TokenAuras {
         ctrl === "attacker" ? 0x3b82f6 : ctrl === "defender" ? 0xef4444 : 0xd4af37;
       const contestPx = (actor.system.contestRangeInches || 3) * ppi;
 
-      // Outer 3" Objective Contest Zone (from 40mm base edge)
+      // Outer 3" Objective Contest Zone (from 40mm base edge) — kept subtle so terrain placement reads clearly
       drawEllipseRing(g, 0, 0, rx + contestPx, ry + contestPx, {
-        strokeWidth: 3,
+        strokeWidth: 1.5,
         strokeColor: zoneColor,
-        strokeAlpha: 0.85,
+        strokeAlpha: 0.38,
         fillColor: zoneColor,
-        fillAlpha: 0.1
+        fillAlpha: 0.04
       });
 
       // Inner 40mm Objective Medallion
@@ -156,11 +156,11 @@ export class TokenAuras {
         fillAlpha: 0.45
       });
     } else if (actor.type === "terrain") {
-      // Terrain footprint outline
+      // Subtle terrain bounding box outline so L-shaped transparent cutouts stay crisp
       if (typeof g.lineStyle === "function") {
-        g.lineStyle(2, 0xa3a380, 0.8);
-        g.beginFill(0x52523a, 0.22);
-        g.drawRoundedRect(-rx, -ry, wPx, hPx, 12);
+        g.lineStyle(1.5, 0xc8c0a0, 0.35);
+        g.beginFill(0x52523a, 0.05);
+        g.drawRoundedRect(-rx, -ry, wPx, hPx, 10);
         g.endFill();
       }
     }

@@ -376,10 +376,10 @@ export class BattlefieldGenerator {
 
     if (spawnTerrain) {
       const terrainSpecs = [
-        { name: "大型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.5, h: 3.5, xIn: 4.5, yIn: 3.0, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 4.0, h: 2.2, xIn: 25.5, yIn: 3.0, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
-        { name: "大型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.5, h: 3.5, xIn: 25.5, yIn: 19.4, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 4.0, h: 2.2, xIn: 4.5, yIn: 19.4, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
+        { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 4.0, h: 4.0, xIn: 3.4, yIn: 5.4, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.2, h: 1.5, xIn: 26.6, yIn: 5.6, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+        { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 4.0, h: 4.0, xIn: 26.6, yIn: 17.0, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.2, h: 1.5, xIn: 3.4, yIn: 16.8, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
       ];
 
       if (realm === "ossia") {
