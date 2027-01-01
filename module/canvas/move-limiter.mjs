@@ -863,8 +863,11 @@ export class TokenMoveLimiter {
       }
     });
 
-    Hooks.on("updateToken", (tokenDoc) => {
+    Hooks.on("updateToken", (tokenDoc, changed) => {
       TokenMoveLimiter.clearTokenDragVisual(tokenDoc.id);
+      if (tokenDoc.actor?.type === "terrain" && (changed?.locked || tokenDoc.locked)) {
+        tokenDoc.object?.release?.();
+      }
     });
 
     Hooks.on("moveToken", (tokenDoc) => {
@@ -1881,6 +1884,30 @@ export class TokenMoveLimiter {
  */
 export function createAosTokenClass(BaseTokenClass) {
   return class AosToken extends BaseTokenClass {
+    _isLockedTerrain() {
+      if (this.actor?.type !== "terrain") return false;
+      return Boolean(
+        this.document?.locked || TokenMoveLimiter.isTerrainLocked(this.document?.parent)
+      );
+    }
+
+    /** @override */
+    _canControl(user, event) {
+      if (this._isLockedTerrain()) {
+        // Locked terrain cannot be selected or box-selected; GM can hold Alt to override
+        if (!user?.isGM || !TokenMoveLimiter.isAltBypass(event)) return false;
+      }
+      return super._canControl ? super._canControl(user, event) : false;
+    }
+
+    /** @override */
+    _canDrag(user, event) {
+      if (this._isLockedTerrain()) {
+        if (!user?.isGM || !TokenMoveLimiter.isAltBypass(event)) return false;
+      }
+      return super._canDrag ? super._canDrag(user, event) : false;
+    }
+
     /** @override */
     _initializeDragLeft(event) {
       const res = super._initializeDragLeft?.(event);

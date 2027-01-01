@@ -2017,6 +2017,12 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       }
     }
 
+    if (globalThis.canvas?.ready && globalThis.canvas?.tokens?.controlled) {
+      for (const tok of [...globalThis.canvas.tokens.controlled]) {
+        if (tok.actor?.type === "terrain") tok.release?.();
+      }
+    }
+
     await postTableChatMessage(tid, {
       content: `
         <div class="aos-chat-card">
