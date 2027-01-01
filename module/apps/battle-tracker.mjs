@@ -1270,15 +1270,16 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
       if (!result || typeof result !== "object") return;
 
-      if (result.swapSides) {
-        await TableManager.updateConfig((cfg) => {
-          const t = cfg.tables[tid];
-          if (!t) return;
+      await TableManager.updateConfig((cfg) => {
+        const t = cfg.tables[tid];
+        if (!t) return;
+        if (result.swapSides) {
           const tmp = t.attackerUserId;
           t.attackerUserId = t.defenderUserId;
           t.defenderUserId = tmp;
-        });
-      }
+        }
+        t.rolesDecided = true;
+      });
 
       await BattleTrackerApp.updateState((s) => {
         if (result.swapSides) {

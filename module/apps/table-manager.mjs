@@ -26,6 +26,7 @@ export function createDefaultTablesConfig() {
         sceneId: "",
         attackerUserId: "",
         defenderUserId: "",
+        rolesDecided: false,
         spectatorIds: []
       },
       "table-2": {
@@ -35,6 +36,7 @@ export function createDefaultTablesConfig() {
         sceneId: "",
         attackerUserId: "",
         defenderUserId: "",
+        rolesDecided: false,
         spectatorIds: []
       }
     }
@@ -426,13 +428,16 @@ export class TableManager {
       }, tableId);
     }
 
-    // 2. Clear seats if requested
-    if (clearSeats) {
+    // 2. Clear seats if requested (and reset rolesDecided whenever seats or battle state reset)
+    if (clearSeats || resetBattleState) {
       await TableManager.updateConfig((cfg) => {
         if (!cfg.tables[tableId]) return;
-        cfg.tables[tableId].attackerUserId = "";
-        cfg.tables[tableId].defenderUserId = "";
-        cfg.tables[tableId].spectatorIds = [];
+        cfg.tables[tableId].rolesDecided = false;
+        if (clearSeats) {
+          cfg.tables[tableId].attackerUserId = "";
+          cfg.tables[tableId].defenderUserId = "";
+          cfg.tables[tableId].spectatorIds = [];
+        }
       });
     }
 
@@ -553,6 +558,7 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
       renameTable: TableManagerApp.#onRenameTable,
       resetTable: TableManagerApp.#onResetTable,
       joinSeat: TableManagerApp.#onJoinSeat,
+      rollForRoles: TableManagerApp.#onRollForRoles,
       switchToTable: TableManagerApp.#onSwitchToTable,
       generateTableScene: TableManagerApp.#onGenerateTableScene,
       openTableTracker: TableManagerApp.#onOpenTableTracker
@@ -603,9 +609,15 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const scene = t.sceneId ? game.scenes?.get(t.sceneId) : null;
       const bState = allStatesRaw[t.id] || null;
 
+      const rolesDecided = Boolean(t.rolesDecided);
+      const bothSeated = Boolean(t.attackerUserId && t.defenderUserId);
+
       return {
         ...t,
         isMyTable: t.id === myTableId,
+        rolesDecided,
+        bothSeated,
+        readyToRollRoles: bothSeated && !rolesDecided,
         sceneName: scene ? scene.name : "（尚未綁定地圖）",
         hasScene: Boolean(scene),
         attackerName: atkUser ? atkUser.name : "空位（點擊入座）",
@@ -614,7 +626,7 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
         isMeDefender: Boolean(game.user && t.defenderUserId === game.user.id),
         spectatorsText: spectators.length ? spectators.join("、") : "無",
         battleSummary: bState
-          ? `第 ${bState.round}/4 輪 ｜ 🔵 ${bState.sides?.attacker?.vp ?? 0} : ${bState.sides?.defender?.vp ?? 0} 🔴`
+          ? `第 ${bState.round}/4 輪 ｜ ${rolesDecided ? "🔵" : "A"} ${bState.sides?.attacker?.vp ?? 0} : ${bState.sides?.defender?.vp ?? 0} ${rolesDecided ? "🔴" : "B"}`
           : "尚未開局 (0 : 0)",
         scenes: scenes.map((s) => ({ ...s, selected: s.id === t.sceneId }))
       };
@@ -686,6 +698,7 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
         sceneId: "",
         attackerUserId: "",
         defenderUserId: "",
+        rolesDecided: false,
         spectatorIds: []
       };
     });
@@ -833,8 +846,23 @@ export class TableManagerApp extends HandlebarsApplicationMixin(ApplicationV2) {
         await BattleTrackerApp.updateState((s) => {
           s.sides[seat].userId = uid;
         }, tableId);
+
+        const updatedTbl = TableManager.getTable(tableId);
+        if (updatedTbl?.attackerUserId && updatedTbl?.defenderUserId && !updatedTbl.rolesDecided) {
+          ui.notifications.info(
+            `🎲 【${updatedTbl.name}】雙方已就位！請點擊「擲骰決定攻守與選場地」進行先攻拼點。`
+          );
+        }
       }
     }
+  }
+
+  static async #onRollForRoles(event, target) {
+    const tableId = target.dataset.tableId;
+    if (!tableId) return;
+    await TableManager.setMyActiveTable(tableId, { viewScene: true, notify: false });
+    const { BattleTrackerApp } = await import("./battle-tracker.mjs");
+    await BattleTrackerApp.runPriorityRollOff(tableId, { mode: "prompt" });
   }
 
   static async #onSwitchToTable(event, target) {

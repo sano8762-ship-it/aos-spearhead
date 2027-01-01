@@ -69,19 +69,19 @@
           {{/if}}
         </div>
 
-        <!-- Seats Row -->
+        <!-- Seats Row (neutral Player A / B until both seated and Roll-Off decides Attacker / Defender!) -->
         <div style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;font-size:12.5px;">
-          <div style="background:#eff6ff;border:1px solid #93c5fd;border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;">
-            <span>🔵 <strong>進攻方：</strong>{{t.attackerName}}</span>
+          <div style="background:{{#if t.rolesDecided}}#eff6ff{{else}}#f5f0e4{{/if}};border:1px solid {{#if t.rolesDecided}}#93c5fd{{else}}#cbbd9f{{/if}};border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span>{{#if t.rolesDecided}}🔵 <strong>進攻方：</strong>{{else}}🪑 <strong>玩家 A：</strong>{{/if}}{{t.attackerName}}</span>
             <button type="button" class="aos-sm-btn {{#if t.isMeAttacker}}gold{{/if}}" data-action="joinSeat" data-table-id="{{t.id}}" data-seat="{{#if t.isMeAttacker}}leave{{else}}attacker{{/if}}">
-              {{#if t.isMeAttacker}}離開座位{{else}}入座進攻{{/if}}
+              {{#if t.isMeAttacker}}離開座位{{else}}{{#if t.rolesDecided}}入座進攻{{else}}入座就位{{/if}}{{/if}}
             </button>
           </div>
 
-          <div style="background:#fef2f2;border:1px solid #fca5a5;border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;">
-            <span>🔴 <strong>防守方：</strong>{{t.defenderName}}</span>
+          <div style="background:{{#if t.rolesDecided}}#fef2f2{{else}}#f5f0e4{{/if}};border:1px solid {{#if t.rolesDecided}}#fca5a5{{else}}#cbbd9f{{/if}};border-radius:5px;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;gap:6px;">
+            <span>{{#if t.rolesDecided}}🔴 <strong>防守方：</strong>{{else}}🪑 <strong>玩家 B：</strong>{{/if}}{{t.defenderName}}</span>
             <button type="button" class="aos-sm-btn {{#if t.isMeDefender}}gold{{/if}}" data-action="joinSeat" data-table-id="{{t.id}}" data-seat="{{#if t.isMeDefender}}leave{{else}}defender{{/if}}">
-              {{#if t.isMeDefender}}離開座位{{else}}入座防守{{/if}}
+              {{#if t.isMeDefender}}離開座位{{else}}{{#if t.rolesDecided}}入座防守{{else}}入座就位{{/if}}{{/if}}
             </button>
           </div>
 
@@ -90,6 +90,26 @@
               <i class="fa-solid fa-eye"></i> 觀戰
             </button>
           </div>
+        </div>
+
+        <!-- Roll-Off Status / Trigger Row -->
+        <div style="margin-top:7px;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;background:{{#if t.readyToRollRoles}}#fef3c7{{else}}rgba(0,0,0,0.03){{/if}};border:1px dashed {{#if t.readyToRollRoles}}#d97706{{else}}#d4c7ac{{/if}};font-size:12px;">
+          {{#if t.rolesDecided}}
+            <span style="color:#4b4337;"><i class="fa-solid fa-circle-check" style="color:#15803d;"></i> 已擲骰決定攻守位置（進攻方先攻／防守方後攻選場地）。</span>
+            <button type="button" class="aos-sm-btn" data-action="rollForRoles" data-table-id="{{t.id}}" title="重新發出擲骰提示以重選攻守位置">
+              <i class="fa-solid fa-dice"></i> 重新擲骰決攻守
+            </button>
+          {{else if t.bothSeated}}
+            <span style="color:#92400e;font-weight:700;"><i class="fa-solid fa-dice"></i> 雙方已就位！請擲骰決定誰當進攻方／防守方並選擇場地：</span>
+            <button type="button" class="aos-sm-btn gold" data-action="rollForRoles" data-table-id="{{t.id}}">
+              <i class="fa-solid fa-dice-d6"></i> 擲骰決定攻守與選場地
+            </button>
+          {{else}}
+            <span style="color:#6e6250;"><i class="fa-solid fa-hourglass-half"></i> 進桌時不預選攻守，待玩家 A 與玩家 B 都入座就位後，再擲骰決定進攻方／防守方。</span>
+            <button type="button" class="aos-sm-btn" data-action="rollForRoles" data-table-id="{{t.id}}" title="若只需單人測試，也可直接發出擲骰提示">
+              <i class="fa-solid fa-dice"></i> 先發擲骰提示
+            </button>
+          {{/if}}
         </div>
       </section>
     {{/each}}
