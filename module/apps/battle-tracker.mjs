@@ -6,6 +6,7 @@ import { measureObjectiveControl } from "../canvas/measurement.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { RulesJournalManager } from "./rules-journal.mjs";
 import { TableManager, TableManagerApp } from "./table-manager.mjs";
+import { show3DDice } from "../utils/integrations.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -989,6 +990,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           if (act === "auto") {
             const rAtk = await new foundry.dice.Roll("1d6").evaluate();
             const rDef = await new foundry.dice.Roll("1d6").evaluate();
+            await show3DDice(rAtk);
+            await show3DDice(rDef);
             const payload = {
               type: "rollOffSubmit",
               messageId: message.id,
@@ -1005,6 +1008,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             }
           } else if (act === "attacker" || act === "defender") {
             const r = await new foundry.dice.Roll("1d6").evaluate();
+            await show3DDice(r);
             const rollerName = globalThis.game?.user?.name || "";
             const payload = {
               type: "rollOffSubmit",

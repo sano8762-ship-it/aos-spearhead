@@ -1,5 +1,5 @@
 # 先鋒戰棋系統 (Spearhead Skirmish Wargame System)
-**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.6`)**
+**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.7`)**
 
 > **版權與合規聲明 (Disclaimer)**  
 > 本公開儲存庫僅提供通用的桌面微縮模型戰棋規則運算、幾何底盤測距、骰子結算與戰局階段 UI 框架（MIT 授權），**不包含任何第三方廠商的官方單位數值、背景故事、商標或卡牌規則原文**。玩家可自行建立單位卷軸，或透過本系統的 `DataPackManager` 載入個人自用的 `.json` 資料包與私有擴充模組。
@@ -18,7 +18,7 @@ https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.jso
 點擊 **Install** 即可完成安裝，未來有新版亦可於後台一鍵 Check for Updates！
 
 ### 方法 B：手動解壓安裝
-下載 Release 的原始碼壓縮檔（或 `v1.9.6.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
+下載 Release 的原始碼壓縮檔（或 `v1.9.7.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
 
 ---
 
@@ -66,3 +66,14 @@ https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.jso
 ## 三、文件與履歷
 - 版本更新紀錄：[CHANGELOG.md](CHANGELOG.md)
 - 跨模型／開發者交接文件：[HANDOFF.md](HANDOFF.md)
+
+---
+
+## 四、可選第三方模組連動 (Optional Modules)
+本系統可完全獨立運作，若您在 Foundry VTT v14 中額外安裝並啟用以下模組（透過 `module/utils/integrations.mjs` 自動偵測）：
+- **Polyhedron - 3D Dice (`polyhedron-3d-dice`)**：
+  - 所有攻擊、造傷、豁免、守護、致命傷與開輪擲骰皆已內建 `rolls` 陣列，啟用後會自動播放 3D 物理擲骰動畫（若同時裝有 Dice So Nice，請依 Polyhedron 提示停用 Dice So Nice）。
+  - 互動式 **先攻拼點提示卡 (`v1.9.6`+)** 已直接串接 `Polyhedron.showRoll(roll)`，雙方玩家點擊 **`擲 1D6`** 時會同步在全體畫面擲出 3D 骰子且不產生多餘聊天訊息。
+  - 亦可在各單位角色卡標題列 `⋮ → Dice Theme` 為不同軍團／英雄設定專屬 3D 骰子外觀。
+- **Progress Tracker (`progress-tracker`)**：
+  - 該模組未公開建立進度條的 JS API，建議於對戰場景點擊 **Edit Progress Trackers** 手動建立（如「輪次進度 1–4」、「陣營特殊資源計數」或「雙方 VP 競速條」），再點選右側 **Eye（眼睛）** 圖示綁定至該桌次場景即可供雙方切換顯示。

@@ -2,6 +2,11 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.7] - 2027-01-01
+- Added `module/utils/integrations.mjs` for optional runtime support of **Polyhedron - 3D Dice** (`polyhedron-3d-dice`, via `Polyhedron.showRoll` with Dice So Nice `game.dice3d.showForRoll` fallback) and **Progress Tracker** (`progress-tracker`).
+- Wired `show3DDice()` into the interactive Priority Roll-Off chat card so 3D physics dice roll across all clients when players click `擲 1D6` without creating duplicate chat messages.
+- Documented optional module setup in `README.md` and `HANDOFF.md`.
+
 ## [1.9.6] - 2027-01-01
 - **Interactive player Priority Roll-Off prompt**: Clicking `先攻` / `先攻擲骰` now posts an interactive Roll-Off prompt card to the table's chat so **Attacker and Defender each click their own `擲 1D6` button** (evaluating Dice So Nice / dice on the player's client and syncing to the active GM via `rollOffSubmit` socket).
 - Round 1 ties automatically clear and prompt both players to re-roll; once resolved, the Round 1 setup dialog (or Round 2+ first-turn choice) opens automatically.
