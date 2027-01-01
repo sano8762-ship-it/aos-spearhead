@@ -1103,8 +1103,11 @@ export class TokenMoveLimiter {
     labelContainer.addChild(labelText);
     container.addChild(labelContainer);
 
+    const distContainer = new PIXI.Container();
+    container.addChild(distContainer);
+
     overlay.addChild(container);
-    node = { container, gfx, ghostSprite, rimGfx, labelContainer, labelBg, labelText };
+    node = { container, gfx, ghostSprite, rimGfx, labelContainer, labelBg, labelText, distContainer };
     TokenMoveLimiter._visualNodes.set(token.id, node);
     return node;
   }
@@ -1352,6 +1355,124 @@ export class TokenMoveLimiter {
       labelBg.stroke({ width: 1.5, color: primaryColor, alpha: 0.9 });
     }
     labelContainer.position.set(limitCx, limitCy - Math.max(rx, ry) - 18);
+
+    // 6. Live Edge-to-Edge Distance Lines to Nearest Models on the Board (up to 4)
+    const distContainer = node.distContainer;
+    if (distContainer && token.document?.parent?.tokens) {
+      const removed = distContainer.removeChildren();
+      for (const ch of removed) ch.destroy?.({ children: true });
+
+      const movingIds = TokenMoveLimiter.activeDrags.size > 1
+        ? new Set(TokenMoveLimiter.activeDrags.keys())
+        : null;
+      const mySide = token.actor?.system?.side || "";
+      const candidates = [];
+
+      for (const doc of token.document.parent.tokens.values()) {
+        if (!doc || doc.id === token.id) continue;
+        if (movingIds && movingIds.has(doc.id)) continue;
+        const oAct = doc.actor;
+        if (!oAct || oAct.type !== "unit") continue;
+        if (oAct.getFlag?.(SYSTEM_ID, "isBattlefieldToken")) continue;
+        const hp = Number(oAct.system?.health?.value ?? 1);
+        const models = Number(oAct.system?.models?.value ?? 1);
+        if (hp <= 0 || models <= 0) continue;
+
+        const oBase = getTokenBaseRadiiPx(doc, ppi);
+        const ocx = doc.x + oBase.boxW / 2;
+        const ocy = doc.y + oBase.boxH / 2;
+        const dx = ocx - clampedCx;
+        const dy = ocy - clampedCy;
+        const centerDist = Math.hypot(dx, dy);
+        if (centerDist < 0.5) continue;
+
+        const ux = dx / centerDist;
+        const uy = dy / centerDist;
+        const rM = getEffectiveRadiusAlongDir(rx, ry, ux, uy);
+        const rO = getEffectiveRadiusAlongDir(oBase.rx, oBase.ry, ux, uy);
+        const edgeDistPx = Math.max(0, centerDist - rM - rO);
+        const edgeDistIn = edgeDistPx / ppi;
+        if (edgeDistIn > 15) continue;
+
+        const isEnemy = Boolean(mySide && oAct.system?.side && oAct.system.side !== mySide);
+        candidates.push({
+          edgeDistIn,
+          isEnemy,
+          sx: clampedCx + ux * rM,
+          sy: clampedCy + uy * rM,
+          ex: ocx - ux * rO,
+          ey: ocy - uy * rO
+        });
+      }
+
+      candidates.sort((a, b) => a.edgeDistIn - b.edgeDistIn);
+      const nearest = candidates.slice(0, 4);
+
+      if (nearest.length > 0) {
+        const lineGfx = new PIXI.Graphics();
+        distContainer.addChild(lineGfx);
+
+        for (const item of nearest) {
+          const d = item.edgeDistIn;
+          const col = item.isEnemy
+            ? d <= 3
+              ? 0xef4444
+              : d <= 6
+                ? 0xf59e0b
+                : 0xfb7185
+            : d <= 1
+              ? 0x22c55e
+              : 0x38bdf8;
+          const fillHex = item.isEnemy
+            ? d <= 3
+              ? "#fecaca"
+              : d <= 6
+                ? "#fde68a"
+                : "#fbcfe8"
+            : d <= 1
+              ? "#bbf7d0"
+              : "#e0f2fe";
+
+          drawDashedLine(lineGfx, item.sx, item.sy, item.ex, item.ey, {
+            dashPx: 5,
+            gapPx: 4,
+            width: 1.75,
+            color: col,
+            alpha: 0.9
+          });
+
+          const txtStr = item.isEnemy ? `敵 ${d.toFixed(1)}"` : `${d.toFixed(1)}"`;
+          const dStyle = new PIXI.TextStyle({
+            fontFamily: "Signika, Noto Sans TC, sans-serif",
+            fontSize: 11,
+            fontWeight: "bold",
+            fill: fillHex,
+            stroke: "#0f172a",
+            strokeThickness: 2.5
+          });
+          const dTxt = new PIXI.Text(txtStr, dStyle);
+          dTxt.anchor?.set?.(0.5, 0.5);
+          const bg = new PIXI.Graphics();
+          const bw = (dTxt.width || txtStr.length * 7) + 8;
+          const bh = (dTxt.height || 14) + 4;
+          if (typeof bg.beginFill === "function") {
+            bg.lineStyle(1, col, 0.9);
+            bg.beginFill(0x0f172a, 0.85);
+            bg.drawRoundedRect(-bw / 2, -bh / 2, bw, bh, 4);
+            bg.endFill();
+          } else if (typeof bg.roundRect === "function") {
+            bg.roundRect(-bw / 2, -bh / 2, bw, bh, 4);
+            bg.fill({ color: 0x0f172a, alpha: 0.85 });
+            bg.stroke({ width: 1, color: col, alpha: 0.9 });
+          }
+          const pill = new PIXI.Container();
+          pill.addChild(bg);
+          pill.addChild(dTxt);
+          pill.position.set((item.sx + item.ex) / 2, (item.sy + item.ey) / 2);
+          distContainer.addChild(pill);
+        }
+      }
+    }
   }
 
   static clearTokenDragVisual(tokenId) {
