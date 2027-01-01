@@ -256,13 +256,20 @@ export class TableManager {
    * Ensure a Scene has OBSERVER default ownership and navigation enabled so players on that table
    * can independently view & play on that map without GM forcing global scene activation!
    */
-  static async makeSceneMultiTableAccessible(scene, tableId = "", tableName = "") {
+  static async makeSceneMultiTableAccessible(
+    scene,
+    tableId = "",
+    tableName = "",
+    { preserveOwnership = false } = {}
+  ) {
     if (!scene || !game.user?.isGM) return;
     const observer = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
     const updates = {
-      navigation: true,
-      "ownership.default": observer
+      navigation: true
     };
+    if (!preserveOwnership) {
+      updates["ownership.default"] = observer;
+    }
     if (tableId) {
       updates[`flags.${SYSTEM_ID}.tableId`] = tableId;
     }
@@ -276,7 +283,7 @@ export class TableManager {
   /**
    * Bind a Scene to a Table ID (creating a new table if `tableId === "new"`).
    */
-  static async bindSceneToTable(scene, tableId = "table-1") {
+  static async bindSceneToTable(scene, tableId = "table-1", { preserveOwnership = false } = {}) {
     if (!scene) return "table-1";
     let finalId = tableId;
 
@@ -299,7 +306,9 @@ export class TableManager {
     });
 
     const tbl = TableManager.getTable(finalId);
-    await TableManager.makeSceneMultiTableAccessible(scene, finalId, tbl?.name || finalId);
+    await TableManager.makeSceneMultiTableAccessible(scene, finalId, tbl?.name || finalId, {
+      preserveOwnership
+    });
     return finalId;
   }
 

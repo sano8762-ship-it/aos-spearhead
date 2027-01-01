@@ -197,8 +197,8 @@ export class BattlefieldGenerator {
   }
 
   static async promptCreateScene({ defaultTableId = null } = {}) {
-    if (!game.user.isGM) {
-      ui.notifications.warn("僅限 GM 可建立新戰場場景！");
+    if (!game.user?.isGM && !game.user?.isTrusted) {
+      ui.notifications.warn("僅限 GM 或受信玩家（Trusted Player）可建立新戰場場景！");
       return;
     }
 
@@ -290,6 +290,26 @@ export class BattlefieldGenerator {
         ui.notifications.info(`🎲 擲骰決定戰場：${pickedLabel}`);
       }
 
+      if (!game.user.isGM) {
+        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+          type: "trustedCreateBattlefield",
+          requesterId: game.user.id,
+          options: {
+            tableId: targetTableId,
+            sceneName,
+            battlepackId,
+            realm,
+            boardId,
+            deployment: chosenDeploy === "diagonal" ? "diagonal" : "horizontal",
+            spawnTerrain
+          }
+        });
+        ui.notifications.info(
+          `已送出私人戰場生成請求「${sceneName}」給 GM！建立完成後僅你與 GM 看得到。`
+        );
+        return;
+      }
+
       await BattlefieldGenerator.generateScene({
         tableId: targetTableId,
         sceneName,
@@ -375,8 +395,19 @@ export class BattlefieldGenerator {
     realm = "aqshy",
     boardId = "auto",
     deployment = "horizontal",
-    spawnTerrain = true
+    spawnTerrain = true,
+    ownerUserId = null,
+    privateToOwner = false
   } = {}) {
+    const isPrivate = Boolean(privateToOwner && ownerUserId);
+    const ownerName = isPrivate ? globalThis.game?.users?.get?.(ownerUserId)?.name || "玩家" : "";
+    const noneLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.NONE ?? 0;
+    const ownerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+    const observerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
+    const sceneOwnership = isPrivate
+      ? { default: noneLevel, [ownerUserId]: ownerLevel }
+      : { default: observerLevel };
+
     const bp = DataPackManager.getActiveBattlepack(battlepackId);
     const realmDef =
       (bp.realms || []).find((r) => r.id === realm) ||
@@ -401,12 +432,15 @@ export class BattlefieldGenerator {
     const heightPx = Math.round(SPEARHEAD_BOARD.heightInches * ppi); // 2240
     const mapPath = boardSpec.src;
 
+    const utilFolderName = isPrivate
+      ? `[${ownerName}] 先鋒軍戰場物件 (Objectives & Terrain)`
+      : "先鋒軍戰場物件 (Objectives & Terrain)";
     let utilFolder = game.folders.find(
-      (f) => f.type === "Actor" && f.name === "先鋒軍戰場物件 (Objectives & Terrain)"
+      (f) => f.type === "Actor" && f.name === utilFolderName
     );
     if (!utilFolder) {
       utilFolder = await Folder.create({
-        name: "先鋒軍戰場物件 (Objectives & Terrain)",
+        name: utilFolderName,
         type: "Actor",
         color: "#7c5a1a"
       });
@@ -425,10 +459,13 @@ export class BattlefieldGenerator {
     for (const spec of activeObjectivesLayout) {
       const objName = bp.objectiveNames?.[spec.num] || spec.defaultName;
       let objActor = game.actors.find(
-        (a) => a.type === "objective" && a.system.objectiveNumber === spec.num
+        (a) =>
+          a.type === "objective" &&
+          a.system.objectiveNumber === spec.num &&
+          (!isPrivate || a.folder?.id === utilFolder.id)
       );
       if (!objActor) {
-        objActor = await Actor.create({
+        const objData = {
           name: objName,
           type: "objective",
           folder: utilFolder.id,
@@ -443,7 +480,9 @@ export class BattlefieldGenerator {
             baseMm: 152.4,
             contestRangeInches: 0
           }
-        });
+        };
+        if (isPrivate) objData.ownership = sceneOwnership;
+        objActor = await Actor.create(objData);
       } else {
         await objActor.update({
           name: objName,
@@ -496,9 +535,14 @@ export class BattlefieldGenerator {
       }
 
       for (const ts of terrainSpecs) {
-        let tActor = game.actors.find((a) => a.type === "terrain" && a.name === ts.name);
+        let tActor = game.actors.find(
+          (a) =>
+            a.type === "terrain" &&
+            a.name === ts.name &&
+            (!isPrivate || a.folder?.id === utilFolder.id)
+        );
         if (!tActor) {
-          tActor = await Actor.create({
+          const tData = {
             name: ts.name,
             type: "terrain",
             folder: utilFolder.id,
@@ -515,7 +559,9 @@ export class BattlefieldGenerator {
               widthInches: ts.w,
               heightInches: ts.h
             }
-          });
+          };
+          if (isPrivate) tData.ownership = sceneOwnership;
+          tActor = await Actor.create(tData);
         } else {
           await tActor.update({
             img: ts.tex,
@@ -545,7 +591,6 @@ export class BattlefieldGenerator {
       }
     }
 
-    const observerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
     const preTbl = tableId !== "new" ? TableManager.getTable(tableId) : null;
     const prefix = preTbl ? `[${preTbl.name.split(" (")[0]}] ` : "";
     const finalSceneName = sceneName.startsWith("[") ? sceneName : `${prefix}${sceneName}`;
@@ -553,7 +598,7 @@ export class BattlefieldGenerator {
     const scene = await Scene.create({
       name: finalSceneName,
       navigation: true,
-      ownership: { default: observerLevel },
+      ownership: sceneOwnership,
       width: widthPx,
       height: heightPx,
       padding: 0,
@@ -578,8 +623,10 @@ export class BattlefieldGenerator {
 
     await scene.createEmbeddedDocuments("Token", objectiveTokensData);
 
-    // Bind Scene to Table and grant multi-table navigation visibility
-    const boundTableId = await TableManager.bindSceneToTable(scene, tableId);
+    // Bind Scene to Table while preserving private ownership when created by a Trusted Player
+    const boundTableId = await TableManager.bindSceneToTable(scene, tableId, {
+      preserveOwnership: isPrivate
+    });
     const boundTbl = TableManager.getTable(boundTableId);
     if (tableId === "new" && boundTbl) {
       await scene.update({
@@ -595,11 +642,17 @@ export class BattlefieldGenerator {
       s.deployment = deployment;
     }, boundTableId);
 
-    await TableManager.setMyActiveTable(boundTableId, { viewScene: true, notify: false });
-    await scene.view();
-    ui.notifications.info(
-      `已建立並綁定【${boundTbl?.name || boundTableId}】戰場地圖「${scene.name}」（全玩家可獨立進入，不拉扯其他桌次）！`
-    );
+    if (!isPrivate) {
+      await TableManager.setMyActiveTable(boundTableId, { viewScene: true, notify: false });
+      await scene.view();
+      ui.notifications.info(
+        `已建立並綁定【${boundTbl?.name || boundTableId}】戰場地圖「${scene.name}」（全玩家可獨立進入，不拉扯其他桌次）！`
+      );
+    } else {
+      ui.notifications.info(
+        `🔒 已替受信玩家【${ownerName}】建立私人戰場「${scene.name}」（僅該玩家與 GM 可見）！`
+      );
+    }
     return scene;
   }
 }

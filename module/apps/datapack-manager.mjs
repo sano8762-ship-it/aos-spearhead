@@ -345,8 +345,9 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static async #onImportSelectedForces() {
-    if (!game.user.isGM) {
-      ui.notifications.warn("僅限 GM 可匯入先鋒軍單位至世界目錄！");
+    const canImport = Boolean(game.user?.isGM || game.user?.isTrusted);
+    if (!canImport) {
+      ui.notifications.warn("僅限 GM 或受信玩家（Trusted Player）可匯入先鋒軍單位！");
       return;
     }
     const checkedKeys = Array.from(
@@ -360,6 +361,23 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
 
     const sideSelect = this.element.querySelector("select[name='importSide']")?.value || "default";
     const tablePrefix = this.element.querySelector("select[name='importTablePrefix']")?.value || "";
+
+    if (!game.user.isGM) {
+      game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+        type: "trustedImportForces",
+        requesterId: game.user.id,
+        forceKeys: checkedKeys,
+        options: {
+          overrideSide: sideSelect,
+          tablePrefix
+        }
+      });
+      ui.notifications.info(
+        `已送出匯入請求（${checkedKeys.length} 支軍團）給 GM！完成後僅你與 GM 看得到。`
+      );
+      return;
+    }
+
     const result = await DataPackManager.importForces(checkedKeys, {
       overrideSide: sideSelect,
       tablePrefix
@@ -401,15 +419,26 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
    * Instantiate selected force keys as World Folders + Unit Actors with embedded Weapons,
    * Battle Traits, default Regiment Ability & Enhancement, plus a dedicated Force Journal Entry!
    */
-  static async importForces(forceKeys = [], { overrideSide = "default", tablePrefix = "" } = {}) {
+  static async importForces(
+    forceKeys = [],
+    { overrideSide = "default", tablePrefix = "", ownerUserId = null, privateToOwner = false } = {}
+  ) {
     let forcesCount = 0;
     let unitsCount = 0;
+    const isPrivate = Boolean(privateToOwner && ownerUserId);
+    const ownerName = isPrivate ? globalThis.game?.users?.get?.(ownerUserId)?.name || "玩家" : "";
+    const noneLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.NONE ?? 0;
+    const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+    const docOwnership = isPrivate
+      ? { default: noneLevel, [ownerUserId]: ownerLevel }
+      : undefined;
 
     for (const key of forceKeys) {
       const pack = DataPackManager.registeredForces.get(key);
       if (!pack) continue;
 
-      const targetFolderName = tablePrefix ? `[${tablePrefix}] ${pack.folderName}` : pack.folderName;
+      const baseName = tablePrefix ? `[${tablePrefix}] ${pack.folderName}` : pack.folderName;
+      const targetFolderName = isPrivate ? `[${ownerName}] ${baseName}` : baseName;
       let folder = game.folders.find((f) => f.type === "Actor" && f.name === targetFolderName);
       if (!folder) {
         folder = await Folder.create({
@@ -421,7 +450,10 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
       forcesCount++;
 
       // Write dedicated quick-reference Journal Entry for this imported Spearhead force
-      await RulesJournalManager.createForceQuickJournal(pack);
+      await RulesJournalManager.createForceQuickJournal(pack, {
+        ownerUserId,
+        privateToOwner: isPrivate
+      });
 
       for (const unitSpec of pack.units) {
         const sysData = foundry.utils.deepClone(unitSpec.system || {});
@@ -476,7 +508,7 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
         const resolvedImg = await resolveSafeAsset(unitSpec.img, fallbackImg);
         const resolvedTokenImg = await resolveSafeAsset(unitSpec.tokenImg || resolvedImg, resolvedImg);
 
-        const actor = await Actor.create({
+        const actorData = {
           name: unitSpec.name,
           type: "unit",
           folder: folder.id,
@@ -485,7 +517,11 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
             texture: { src: resolvedTokenImg }
           },
           system: sysData
-        });
+        };
+        if (docOwnership) {
+          actorData.ownership = docOwnership;
+        }
+        const actor = await Actor.create(actorData);
 
         if (embeddedItems.length) {
           await actor.createEmbeddedDocuments("Item", embeddedItems);

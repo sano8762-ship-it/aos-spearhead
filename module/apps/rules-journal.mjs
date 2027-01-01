@@ -490,9 +490,10 @@ export class RulesJournalManager {
     return folder;
   }
 
-  static async upsertJournal({ journalKey, name, folderId, pages }) {
+  static async upsertJournal({ journalKey, name, folderId, pages, ownership = null }) {
     if (!game.user?.isGM || !globalThis.JournalEntry) return null;
     const observerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2;
+    const targetOwnership = ownership || { default: observerLevel };
     let existing = game.journal?.find((j) => j.flags?.[SYSTEM_ID]?.journalKey === journalKey);
 
     if (existing) {
@@ -503,7 +504,7 @@ export class RulesJournalManager {
       await existing.update({
         name,
         folder: folderId,
-        "ownership.default": observerLevel,
+        ownership: targetOwnership,
         [`flags.${SYSTEM_ID}.version`]: JOURNAL_VERSION
       });
       await existing.createEmbeddedDocuments("JournalEntryPage", pages);
@@ -513,7 +514,7 @@ export class RulesJournalManager {
     return JournalEntry.create({
       name,
       folder: folderId,
-      ownership: { default: observerLevel },
+      ownership: targetOwnership,
       flags: {
         [SYSTEM_ID]: {
           journalKey,
@@ -706,17 +707,25 @@ export class RulesJournalManager {
   /**
    * Create/update a dedicated quick-reference Journal Entry for a single imported Spearhead Force.
    */
-  static async createForceQuickJournal(force) {
+  static async createForceQuickJournal(force, { ownerUserId = null, privateToOwner = false } = {}) {
     if (!game.user?.isGM || !force || !globalThis.JournalEntry) return null;
     const fmt = globalThis.CONST?.JOURNAL_ENTRY_PAGE_FORMATS?.HTML ?? 1;
+    const isPrivate = Boolean(privateToOwner && ownerUserId);
+    const ownerName = isPrivate ? globalThis.game?.users?.get?.(ownerUserId)?.name || "玩家" : "";
+    const noneLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.NONE ?? 0;
+    const ownerLevel = globalThis.CONST?.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+    const folderName = isPrivate
+      ? `📜 [${ownerName}] 私人參戰軍團規則卡`
+      : "📜 本局參戰軍團規則卡 (Active Forces)";
     const folder = await RulesJournalManager.getOrCreateJournalFolder(
-      "📜 本局參戰軍團規則卡 (Active Forces)",
+      folderName,
       force.color || "#1e3a8a"
     );
     return RulesJournalManager.upsertJournal({
-      journalKey: `active-force-${force.key}`,
-      name: `📜 ${force.folderName}`,
+      journalKey: isPrivate ? `active-force-${ownerUserId}-${force.key}` : `active-force-${force.key}`,
+      name: isPrivate ? `📜 [${ownerName}] ${force.folderName}` : `📜 ${force.folderName}`,
       folderId: folder.id,
+      ownership: isPrivate ? { default: noneLevel, [ownerUserId]: ownerLevel } : null,
       pages: [
         {
           name: `${force.folderName} — 戰鬥特質／編隊技能／將領強化`,

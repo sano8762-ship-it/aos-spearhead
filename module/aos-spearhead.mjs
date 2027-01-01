@@ -334,7 +334,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     icon: "fa-solid fa-map-location-dot",
     order: nextOrder++,
     button: true,
-    visible: Boolean(game.user?.isGM),
+    visible: Boolean(game.user?.isGM || game.user?.isTrusted),
     onChange: () => {
       BattlefieldGenerator.promptCreateScene();
     }
@@ -346,7 +346,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
     icon: "fa-solid fa-boxes-packing",
     order: nextOrder++,
     button: true,
-    visible: Boolean(game.user?.isGM),
+    visible: Boolean(game.user?.isGM || game.user?.isTrusted),
     onChange: () => {
       DataPackManager.open();
     }
@@ -569,6 +569,22 @@ Hooks.once("ready", async () => {
 
   // Multiplayer non-GM Table, BattleTracker & Chat Resolution updates forwarded to active GM
   game.socket?.on(`system.${SYSTEM_ID}`, async (payload) => {
+    // Result feedback sent back to the requesting Trusted Player
+    if (payload?.type === "trustedActionResult" && payload.targetUserId === game.user?.id) {
+      if (payload.ok) {
+        ui.notifications?.info?.(payload.message || "操作完成！");
+        if (payload.sceneId) {
+          const targetScene = game.scenes?.get?.(payload.sceneId);
+          if (targetScene) {
+            await targetScene.view?.();
+          }
+        }
+      } else {
+        ui.notifications?.error?.(payload.message || "操作失敗，請聯繫 GM。");
+      }
+      return;
+    }
+
     if (!game.user.isActiveGM) return;
     if (payload?.type === "updateTablesConfig" && payload.config) {
       await game.settings.set(SYSTEM_ID, "tablesConfig", payload.config);
@@ -601,6 +617,55 @@ Hooks.once("ready", async () => {
       const msg = game.messages?.get(payload.messageId);
       if (msg) {
         await BattleTrackerApp.applyRollOffResult(msg, payload);
+      }
+    } else if (payload?.type === "trustedCreateBattlefield" && payload.requesterId) {
+      const requester = game.users?.get?.(payload.requesterId);
+      if (!requester || (!requester.isGM && !requester.isTrusted)) return;
+      try {
+        const scene = await BattlefieldGenerator.generateScene({
+          ...(payload.options || {}),
+          ownerUserId: requester.id,
+          privateToOwner: !requester.isGM
+        });
+        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+          type: "trustedActionResult",
+          targetUserId: requester.id,
+          ok: true,
+          sceneId: scene?.id || "",
+          message: `✅ 已建立你的私人戰場「${scene?.name || "戰場"}」（僅你與 GM 看得到）！`
+        });
+      } catch (err) {
+        console.error(`[${SYSTEM_ID}] trustedCreateBattlefield failed:`, err);
+        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+          type: "trustedActionResult",
+          targetUserId: requester.id,
+          ok: false,
+          message: `建立戰場失敗：${err.message}`
+        });
+      }
+    } else if (payload?.type === "trustedImportForces" && payload.requesterId) {
+      const requester = game.users?.get?.(payload.requesterId);
+      if (!requester || (!requester.isGM && !requester.isTrusted)) return;
+      try {
+        const res = await DataPackManager.importForces(payload.forceKeys || [], {
+          ...(payload.options || {}),
+          ownerUserId: requester.id,
+          privateToOwner: !requester.isGM
+        });
+        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+          type: "trustedActionResult",
+          targetUserId: requester.id,
+          ok: true,
+          message: `✅ 私人軍團匯入完成！共建立 ${res.forcesCount} 個資料夾、${res.unitsCount} 支單位（僅你與 GM 看得到）。`
+        });
+      } catch (err) {
+        console.error(`[${SYSTEM_ID}] trustedImportForces failed:`, err);
+        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
+          type: "trustedActionResult",
+          targetUserId: requester.id,
+          ok: false,
+          message: `匯入軍團失敗：${err.message}`
+        });
       }
     }
   });
