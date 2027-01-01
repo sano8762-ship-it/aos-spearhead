@@ -466,7 +466,7 @@ export class BattlefieldGenerator {
         displayName: CONST.TOKEN_DISPLAY_MODES.ALWAYS,
         disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL,
         sort: -1000,
-        elevation: -10,
+        elevation: 0,
         locked: true
       });
     }
@@ -539,8 +539,8 @@ export class BattlefieldGenerator {
           y: Math.round(ts.yIn * ppi - (ts.h * ppi) / 2),
           displayName: CONST.TOKEN_DISPLAY_MODES.HOVER,
           disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL,
-          sort: -500,
-          elevation: -5
+          sort: 500,
+          elevation: 0
         });
       }
     }

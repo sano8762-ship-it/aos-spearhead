@@ -383,15 +383,25 @@ Hooks.on("aosTableChanged", () => {
   BattleTrackerApp.refreshIfOpen();
 });
 
-// Enforce permanent z-order layering: Objectives (-1000) < Terrain (-500) < Units (>= 0)
+// Enforce permanent z-order layering at elevation 0 (never buried under the map!):
+// Map (background) < Objectives (-1000) < Ground Units (0) < Terrain (500) < Flying Units (1000)
+const isFlyingUnitActor = (actor) => {
+  if (!actor || actor.type !== "unit") return false;
+  const kws = actor.system?.keywords;
+  if (Array.isArray(kws)) return kws.some((k) => /\bfly\b|飛行/i.test(String(k)));
+  return /\bfly\b|飛行/i.test(String(kws || ""));
+};
+
 Hooks.on("preCreateToken", (tokenDoc) => {
-  const type = tokenDoc.actor?.type;
+  const actor = tokenDoc.actor;
+  const type = actor?.type;
   if (type === "objective") {
-    tokenDoc.updateSource({ sort: -1000, elevation: -10 });
+    tokenDoc.updateSource({ sort: -1000, elevation: 0 });
   } else if (type === "terrain") {
-    tokenDoc.updateSource({ sort: -500, elevation: -5 });
-  } else if (type === "unit" && (tokenDoc.sort ?? 0) < 0) {
-    tokenDoc.updateSource({ sort: 0, elevation: Math.max(0, tokenDoc.elevation ?? 0) });
+    tokenDoc.updateSource({ sort: 500, elevation: 0 });
+  } else if (type === "unit") {
+    const wantSort = isFlyingUnitActor(actor) ? 1000 : 0;
+    tokenDoc.updateSource({ sort: wantSort, elevation: 0 });
   }
 });
 
@@ -464,27 +474,38 @@ Hooks.once("ready", async () => {
       for (const tok of scene.tokens ?? []) {
         const actor = tok.actor;
         if (!actor) continue;
-        if (actor.type === "unit" && actor.getFlag(SYSTEM_ID, "isBattlefieldToken")) {
-          const tDef = StatusMarkers.TOKEN_BY_ID.get(actor.getFlag(SYSTEM_ID, "tokenDefId"));
-          if (tDef) {
-            const sizeIn = Number(((tDef.baseMm || 25) / 25.4).toFixed(3));
-            const patch = { _id: tok.id };
-            let dirty = false;
-            if (tok.texture?.src !== tDef.img) {
-              patch["texture.src"] = tDef.img;
-              dirty = true;
-            }
-            if (Math.abs((tok.width ?? 1) - sizeIn) > 0.02 || Math.abs((tok.height ?? 1) - sizeIn) > 0.02) {
-              patch.width = sizeIn;
-              patch.height = sizeIn;
-              dirty = true;
-            }
-            if ((tok.displayBars ?? 0) !== (CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0)) {
-              patch.displayBars = CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0;
-              dirty = true;
-            }
-            if (dirty) updates.push(patch);
+        if (actor.type === "unit") {
+          const wantSort = isFlyingUnitActor(actor) ? 1000 : 0;
+          const patch = { _id: tok.id };
+          let dirty = false;
+          if ((tok.sort ?? 0) !== wantSort) {
+            patch.sort = wantSort;
+            dirty = true;
           }
+          if ((tok.elevation ?? 0) < 0) {
+            patch.elevation = 0;
+            dirty = true;
+          }
+          if (actor.getFlag(SYSTEM_ID, "isBattlefieldToken")) {
+            const tDef = StatusMarkers.TOKEN_BY_ID.get(actor.getFlag(SYSTEM_ID, "tokenDefId"));
+            if (tDef) {
+              const sizeIn = Number(((tDef.baseMm || 25) / 25.4).toFixed(3));
+              if (tok.texture?.src !== tDef.img) {
+                patch["texture.src"] = tDef.img;
+                dirty = true;
+              }
+              if (Math.abs((tok.width ?? 1) - sizeIn) > 0.02 || Math.abs((tok.height ?? 1) - sizeIn) > 0.02) {
+                patch.width = sizeIn;
+                patch.height = sizeIn;
+                dirty = true;
+              }
+              if ((tok.displayBars ?? 0) !== (CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0)) {
+                patch.displayBars = CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0;
+                dirty = true;
+              }
+            }
+          }
+          if (dirty) updates.push(patch);
           continue;
         }
         if (actor.type !== "objective" && actor.type !== "terrain") continue;
@@ -497,8 +518,8 @@ Hooks.once("ready", async () => {
               : pickTerrainTex(tok.name || actor.name, actor.system?.sizeCategory);
           dirty = true;
         }
-        const wantSort = actor.type === "objective" ? -1000 : -500;
-        const wantElev = actor.type === "objective" ? -10 : -5;
+        const wantSort = actor.type === "objective" ? -1000 : 500;
+        const wantElev = 0;
         if ((tok.sort ?? 0) !== wantSort) {
           patch.sort = wantSort;
           dirty = true;
