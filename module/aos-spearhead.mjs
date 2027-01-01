@@ -534,6 +534,23 @@ Hooks.once("ready", async () => {
         await scene.updateEmbeddedDocuments("Token", updates);
       }
 
+      // Ensure existing public terrain Actors allow player control during Deployment phase
+      const ownerLevel = CONST.DOCUMENT_OWNERSHIP_LEVELS?.OWNER ?? 3;
+      const pubTerrainFolder = game.folders?.find(
+        (f) => f.type === "Actor" && f.name === "先鋒軍戰場物件 (Objectives & Terrain)"
+      );
+      if (pubTerrainFolder && game.actors) {
+        for (const a of game.actors) {
+          if (
+            a.type === "terrain" &&
+            a.folder?.id === pubTerrainFolder.id &&
+            (a.ownership?.default ?? 0) < ownerLevel
+          ) {
+            await a.update({ "ownership.default": ownerLevel });
+          }
+        }
+      }
+
       // Auto-upgrade legacy flat SVG map backgrounds OR repair blank FVTT v14 embedded Level backgrounds
       const topBg = scene.background?.src || "";
       const lvlBg = BattlefieldGenerator.getSceneBackgroundSrc(scene);
@@ -643,6 +660,10 @@ Hooks.once("ready", async () => {
           message: `建立戰場失敗：${err.message}`
         });
       }
+    } else if (payload?.type === "lockTerrain" && payload.tableId) {
+      await BattleTrackerApp.lockTerrain(payload.tableId, {
+        requesterName: payload.requesterName || ""
+      });
     } else if (payload?.type === "trustedImportForces" && payload.requesterId) {
       const requester = game.users?.get?.(payload.requesterId);
       if (!requester || (!requester.isGM && !requester.isTrusted)) return;

@@ -103,11 +103,19 @@ export class RoundPhaseHud {
     const curBg = BattlefieldGenerator.getSceneBackgroundSrc(globalThis.canvas?.scene);
     const isGM = Boolean(globalThis.game?.user?.isGM);
     const deployMode = state.deployment === "diagonal" ? "diagonal" : "horizontal";
+    const terrainLocked = Boolean(state.terrainLocked);
+    const terrainLockBtnHtml = terrainLocked
+      ? `<button type="button" class="aos-hud-btn subtle" disabled style="opacity:0.65;cursor:not-allowed;" title="地形已鎖定！本場無法再變更，需等本場結束／重置至下一場部署階段才能調整">
+           <i class="fa-solid fa-lock"></i> 地形已鎖
+         </button>`
+      : `<button type="button" class="aos-hud-btn subtle" data-aos-hud="lockTerrain" title="部署完成後按此鎖定地形；鎖定後本場無法再移動或旋轉，直到本場結束進入下一場部署階段">
+           <i class="fa-solid fa-lock-open"></i> 鎖定地形
+         </button>`;
     const deployBtnHtml = `<button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeployment" title="切換部署方式：對邊 (Horizontal) / 斜邊 (Diagonal)，並即時顯示部署區域">
       <i class="fa-solid fa-diamond-turn-right"></i> ${deployMode === "diagonal" ? "斜邊" : "對邊"}
     </button><button type="button" class="aos-hud-btn subtle" data-aos-hud="toggleDeploymentOverlay" title="顯示或隱藏戰場上的可部署區域與 6\" 中立緩衝帶">
       <i class="fa-solid fa-border-all"></i> 部署區
-    </button>`;
+    </button>${terrainLockBtnHtml}`;
     const boardSwitcherHtml = `<select class="aos-hud-board-select" data-aos-hud-board title="即時切換本場 30×22.4 戰場底板（後攻／防守方選定場地）">${BATTLEMAT_BOARDS.map((b) => {
       const sel =
         (b.src && curBg === b.src) || (!b.src && curBg.endsWith(".svg")) ? "selected" : "";
@@ -220,6 +228,14 @@ export class RoundPhaseHud {
           const { DeploymentOverlay } = await import("../canvas/deployment-overlay.mjs");
           const shown = DeploymentOverlay.toggleVisibility();
           globalThis.ui?.notifications?.info?.(shown ? "已顯示可部署區域與 6\" 中立緩衝帶！" : "已隱藏部署區域疊圖。");
+        } else if (act === "lockTerrain") {
+          const confirmed = await foundry.applications.api.DialogV2.confirm({
+            window: { title: "🔒 鎖定本場地形", icon: "fa-solid fa-lock" },
+            content: `<p>確定要<strong>鎖定本場地形</strong>嗎？</p><p>鎖定後本場遊戲期間<strong>無法再移動或旋轉任何地形</strong>，直到本場結束、重置進入下一場部署階段才會自動解鎖。</p>`
+          });
+          if (confirmed) {
+            await BattleTrackerApp.lockTerrain(tid);
+          }
         }
       });
     });

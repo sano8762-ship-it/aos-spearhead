@@ -685,9 +685,34 @@ export class TokenMoveLimiter {
     Hooks.on("preUpdateToken", (tokenDoc, changed, options, userId) => {
       if (userId && globalThis.game?.user?.id && userId !== game.user.id) return;
       if (options?.aosBypassMoveLimit) return;
-      if (changed.x === undefined && changed.y === undefined) return;
 
       const actor = tokenDoc.actor;
+      const hasTransform =
+        changed.x !== undefined || changed.y !== undefined || changed.rotation !== undefined;
+      if (!hasTransform) return;
+
+      // Terrain tokens: controllable during Deployment phase until locked for the game
+      if (actor?.type === "terrain") {
+        if (globalThis.game?.user?.isGM) return;
+        if (TokenMoveLimiter.isTerrainLocked(tokenDoc.parent)) {
+          delete changed.x;
+          delete changed.y;
+          delete changed.rotation;
+          TokenMoveLimiter.notifyTerrainLockedOnce("🔒 本場地形已鎖定，無法再變更位置！（需等本場結束至下一場部署階段才能調整）");
+          return false;
+        }
+        if (!TokenMoveLimiter.isDeploymentPhase(tokenDoc.parent)) {
+          delete changed.x;
+          delete changed.y;
+          delete changed.rotation;
+          TokenMoveLimiter.notifyTerrainLockedOnce("🚫 僅限「部署階段」可移動或旋轉地形！");
+          return false;
+        }
+        return;
+      }
+
+      if (changed.x === undefined && changed.y === undefined) return;
+
       const allowance = getUnitMoveAllowance(actor);
 
       // 0) Reinforcement / Special Reinforcement placement validation
@@ -840,17 +865,56 @@ export class TokenMoveLimiter {
     return "horizontal";
   }
 
-  static isDeploymentPhase(_scene) {
+  static getTableBattleState(scene) {
     try {
-      const tables = globalThis.game?.settings?.get?.(SYSTEM_ID, "tablesConfig");
-      const activeId = globalThis.game?.user?.getFlag?.(SYSTEM_ID, "activeTableId") || "table_1";
-      const st = tables?.states?.[activeId];
-      if (!st) return false;
+      const states = globalThis.game?.settings?.get?.(SYSTEM_ID, "battleStatesByTable") || {};
+      const cfg = globalThis.game?.settings?.get?.(SYSTEM_ID, "tablesConfig");
+      let tid = "";
+      if (scene?.id && cfg?.tables) {
+        for (const [id, t] of Object.entries(cfg.tables)) {
+          if (t?.sceneId === scene.id) {
+            tid = id;
+            break;
+          }
+        }
+      }
+      if (!tid && scene?.flags?.[SYSTEM_ID]?.tableId) {
+        tid = scene.flags[SYSTEM_ID].tableId;
+      }
+      if (!tid) {
+        tid = globalThis.game?.user?.getFlag?.(SYSTEM_ID, "activeTableId") || "table-1";
+      }
+      return states[tid] || states["table-1"] || null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static isTerrainLocked(scene) {
+    return Boolean(TokenMoveLimiter.getTableBattleState(scene)?.terrainLocked);
+  }
+
+  static isDeploymentPhase(scene) {
+    try {
+      const st = TokenMoveLimiter.getTableBattleState(scene);
+      if (!st) return true;
       const curPhase = TURN_PHASES[st.phaseIndex ?? 0];
-      return curPhase?.id === "deploy" || st.round === 0;
+      if (curPhase?.id === "deploy" || st.round === 0) return true;
+      // Round 1, Turn 1, Start phase before any twist card is drawn counts as pre-game deployment
+      if ((st.round ?? 1) === 1 && (st.turnInRound ?? 1) === 1 && (st.phaseIndex ?? 0) === 0 && !st.activeTwist) {
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
     }
+  }
+
+  static notifyTerrainLockedOnce(message) {
+    const now = Date.now();
+    if (now - TokenMoveLimiter._lastToastAt < 1800) return;
+    TokenMoveLimiter._lastToastAt = now;
+    ui.notifications?.warn(message);
   }
 
   static notifyIllegalDeployOnce(unitName, ruleLabel, reasons = []) {

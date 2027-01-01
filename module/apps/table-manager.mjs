@@ -469,6 +469,7 @@ export class TableManager {
       }
     } else if (targetScene?.tokens) {
       const tokenIdsToDelete = [];
+      const terrainUnlockUpdates = [];
       for (const tok of targetScene.tokens) {
         const actor = tok.actor;
         if (!actor) continue;
@@ -504,7 +505,12 @@ export class TableManager {
             await actor.update({ "system.controlledBy": "none" });
           }
           resetObjCount++;
+        } else if (actor.type === "terrain" && resetBattleState && tok.locked) {
+          terrainUnlockUpdates.push({ _id: tok.id, locked: false });
         }
+      }
+      if (terrainUnlockUpdates.length && typeof targetScene.updateEmbeddedDocuments === "function") {
+        await targetScene.updateEmbeddedDocuments("Token", terrainUnlockUpdates);
       }
       if (tokenIdsToDelete.length && typeof targetScene.deleteEmbeddedDocuments === "function") {
         await targetScene.deleteEmbeddedDocuments("Token", tokenIdsToDelete);

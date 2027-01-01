@@ -52,6 +52,7 @@ export function createInitialBattleState(overrides = {}) {
     battlepackId: bp.id,
     realm: defaultRealm,
     deployment: "horizontal",
+    terrainLocked: false,
     announcePhases: true,
     hideOpponentHand: false,
     activeTwist: null,
@@ -1973,12 +1974,72 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     });
   }
 
+  static async lockTerrain(tableId = null, { requesterName = "" } = {}) {
+    const tid = tableId || TableManager.getUserTableId();
+    const state = BattleTrackerApp.getState(tid);
+    if (state?.terrainLocked && !globalThis.game?.user?.isGM) {
+      globalThis.ui?.notifications?.warn?.("地形已鎖定，無法再變更！");
+      return false;
+    }
+    const actorName = requesterName || globalThis.game?.user?.name || "玩家";
+
+    if (!globalThis.game?.user?.isGM) {
+      globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, {
+        type: "lockTerrain",
+        tableId: tid,
+        requesterId: globalThis.game?.user?.id || "",
+        requesterName: actorName
+      });
+      globalThis.ui?.notifications?.info?.("已送出地形鎖定請求！");
+      return true;
+    }
+
+    await BattleTrackerApp.updateState((s) => {
+      s.terrainLocked = true;
+    }, tid);
+
+    const tbl = TableManager.getTable(tid);
+    const scene =
+      (tbl?.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
+      (String(tid).startsWith("scene:") ? globalThis.game?.scenes?.get?.(String(tid).slice(6)) : null) ||
+      globalThis.canvas?.scene ||
+      null;
+
+    if (scene?.tokens) {
+      const updates = [];
+      for (const tok of scene.tokens) {
+        if (tok.actor?.type === "terrain" && !tok.locked) {
+          updates.push({ _id: tok.id, locked: true });
+        }
+      }
+      if (updates.length) {
+        await scene.updateEmbeddedDocuments("Token", updates);
+      }
+    }
+
+    await postTableChatMessage(tid, {
+      content: `
+        <div class="aos-chat-card">
+          <header class="aos-card-header phase-gold">
+            <span class="phase-tag">地形佈置確認</span>
+            <h4><i class="fa-solid fa-lock"></i> 本場地形已鎖定</h4>
+          </header>
+          <div class="aos-card-body">
+            <p>已由 <strong>${foundry.utils.escapeHTML(actorName)}</strong> 鎖定本場所有地形！對戰期間無法再移動或旋轉，直到本場結束、重置至下一場部署階段才會自動解鎖。</p>
+          </div>
+        </div>
+      `
+    });
+    globalThis.ui?.notifications?.info?.(`🔒 已鎖定【${tbl?.name || tid}】本場地形！`);
+    return true;
+  }
+
   static async #onResetBattle() {
     const tid = this.getActiveTableId();
     const tbl = TableManager.getTable(tid);
     const confirmed = await DialogV2.confirm({
       window: { title: `重置【${tbl?.name || tid}】先鋒軍戰局` },
-      content: `<p>確定要將<strong>【${foundry.utils.escapeHTML(tbl?.name || tid)}】</strong>的戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回 12 張戰術卡與轉折卡嗎？（不會影響其他對戰桌次！）</p>`
+      content: `<p>確定要將<strong>【${foundry.utils.escapeHTML(tbl?.name || tid)}】</strong>的戰鬥輪次歸回第 1 輪、清空雙方 VP 並洗回 12 張戰術卡與轉折卡嗎？（同時會解鎖地形以利下一場部署，不會影響其他對戰桌次！）</p>`
     });
     if (!confirmed) return;
 
@@ -2000,8 +2061,26 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       for (const k of Object.keys(s)) delete s[k];
       Object.assign(s, base);
     }, tid);
+
+    // Unlock terrain tokens for the next game's deployment phase
+    const scene =
+      (tbl?.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
+      (String(tid).startsWith("scene:") ? globalThis.game?.scenes?.get?.(String(tid).slice(6)) : null) ||
+      null;
+    if (scene?.tokens && globalThis.game?.user?.isGM) {
+      const unlockUpdates = [];
+      for (const tok of scene.tokens) {
+        if (tok.actor?.type === "terrain" && tok.locked) {
+          unlockUpdates.push({ _id: tok.id, locked: false });
+        }
+      }
+      if (unlockUpdates.length) {
+        await scene.updateEmbeddedDocuments("Token", unlockUpdates);
+      }
+    }
+
     await BattleTrackerApp.resetUnitsForSide("all", { tableId: tid, resetRoundAbilities: true });
-    ui.notifications.info(`已重置【${tbl?.name || tid}】戰局、洗勻雙方 12 張戰術牌庫並重置本桌單位狀態！`);
+    ui.notifications.info(`已重置【${tbl?.name || tid}】戰局、解鎖地形、洗勻雙方 12 張戰術牌庫並重置本桌單位狀態！`);
   }
 
   static async #onSelectedTokenAction(event, target) {

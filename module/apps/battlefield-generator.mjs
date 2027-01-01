@@ -550,6 +550,7 @@ export class BattlefieldGenerator {
             prototypeToken: {
               texture: { src: ts.tex }
             },
+            ownership: isPrivate ? sceneOwnership : { default: ownerLevel },
             system: {
               sizeCategory: ts.sizeCategory,
               ownerSide: ts.ownerSide,
@@ -560,10 +561,9 @@ export class BattlefieldGenerator {
               heightInches: ts.h
             }
           };
-          if (isPrivate) tData.ownership = sceneOwnership;
           tActor = await Actor.create(tData);
         } else {
-          await tActor.update({
+          const tUpd = {
             img: ts.tex,
             "prototypeToken.texture.src": ts.tex,
             "system.sizeCategory": ts.sizeCategory,
@@ -572,7 +572,9 @@ export class BattlefieldGenerator {
             "system.unstable": ts.unstable,
             "system.widthInches": ts.w,
             "system.heightInches": ts.h
-          });
+          };
+          if (!isPrivate) tUpd["ownership.default"] = ownerLevel;
+          await tActor.update(tUpd);
         }
         objectiveTokensData.push({
           name: ts.name,
@@ -586,7 +588,8 @@ export class BattlefieldGenerator {
           displayName: CONST.TOKEN_DISPLAY_MODES.HOVER,
           disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL,
           sort: 500,
-          elevation: 0
+          elevation: 0,
+          locked: false
         });
       }
     }
