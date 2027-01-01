@@ -1258,103 +1258,110 @@ export class TokenMoveLimiter {
       );
     }
 
-    // 4. THE LIMIT GHOST SILHOUETTE (`極限距離處的單位與底座虛影`) at `(limitCx, limitCy)`
+    // 4. THE LIMIT GHOST SILHOUETTE (`極限距離處的單位與底座虛影`) — only show when dragged past limit or blocked by collision!
+    const showLimitGhost = !isUnlocked && (isClamped || ghostBlocked);
     if (ghostSprite) {
-      ghostSprite.position.set(limitCx, limitCy);
-      ghostSprite.width = wPx;
-      ghostSprite.height = hPx;
-      ghostSprite.rotation = rotRad;
-      ghostSprite.alpha = isClamped ? 0.52 : 0.34;
-      ghostSprite.tint = isUnlocked ? 0x86efac : isClamped ? 0xfdba74 : 0x7dd3fc;
+      ghostSprite.visible = showLimitGhost;
+      if (showLimitGhost) {
+        ghostSprite.position.set(limitCx, limitCy);
+        ghostSprite.width = wPx;
+        ghostSprite.height = hPx;
+        ghostSprite.rotation = rotRad;
+        ghostSprite.alpha = 0.52;
+        ghostSprite.tint = ghostBlocked ? 0xfca5a5 : 0xfdba74;
+      }
     }
 
-    // Translucent miniature base fill + glowing dashed base silhouette rim at the limit position
-    fillRotatedEllipse(
-      rimGfx,
-      limitCx,
-      limitCy,
-      rx,
-      ry,
-      rotRad,
-      primaryColor,
-      isClamped ? 0.26 : 0.16
-    );
-    drawDashedRotatedEllipse(rimGfx, limitCx, limitCy, rx, ry, rotRad, {
-      dashCount: 24,
-      duty: 0.68,
-      width: isClamped ? 3.5 : 2.75,
-      color: isClamped ? accentColor : primaryColor,
-      alpha: 0.95
-    });
-
-    // If executing a Charge (`mode === "charge"`), also preview the 0.5" Charge Success ring around the Limit Ghost!
-    if (allowance.mode === "charge") {
-      const chargeCohPx = SPEARHEAD_BOARD.coherencyInches * ppi;
-      drawDashedRotatedEllipse(
+    if (showLimitGhost) {
+      // Translucent miniature base fill + glowing dashed base silhouette rim at the limit position
+      fillRotatedEllipse(
         rimGfx,
         limitCx,
         limitCy,
-        rx + chargeCohPx,
-        ry + chargeCohPx,
+        rx,
+        ry,
         rotRad,
-        {
-          dashCount: 24,
-          duty: 0.5,
-          width: 1.75,
-          color: 0x22c55e,
-          alpha: 0.75
-        }
+        primaryColor,
+        0.26
+      );
+      drawDashedRotatedEllipse(rimGfx, limitCx, limitCy, rx, ry, rotRad, {
+        dashCount: 24,
+        duty: 0.68,
+        width: 3.5,
+        color: accentColor,
+        alpha: 0.95
+      });
+
+      // If executing a Charge (`mode === "charge"`), also preview the 0.5" Charge Success ring around the Limit Ghost!
+      if (allowance.mode === "charge") {
+        const chargeCohPx = SPEARHEAD_BOARD.coherencyInches * ppi;
+        drawDashedRotatedEllipse(
+          rimGfx,
+          limitCx,
+          limitCy,
+          rx + chargeCohPx,
+          ry + chargeCohPx,
+          rotRad,
+          {
+            dashCount: 24,
+            duty: 0.5,
+            width: 1.75,
+            color: 0x22c55e,
+            alpha: 0.75
+          }
+        );
+      }
+
+      // Center crosshair pip on the Limit Ghost
+      strokeSegments(
+        rimGfx,
+        [
+          [limitCx - 5, limitCy, limitCx + 5, limitCy],
+          [limitCx, limitCy - 5, limitCx, limitCy + 5]
+        ],
+        2,
+        0xffffff,
+        0.85
       );
     }
 
-    // Center crosshair pip on the Limit Ghost
-    strokeSegments(
-      rimGfx,
-      [
-        [limitCx - 5, limitCy, limitCx + 5, limitCy],
-        [limitCx, limitCy - 5, limitCx, limitCy + 5]
-      ],
-      2,
-      0xffffff,
-      0.85
-    );
-
-    // 5. Crisp Floating Distance & Limit Readout Badge above the Limit Ghost
+    // 5. Floating Distance & Limit Readout Badge (only when clamped, blocked, or Alt-unlocked)
     const totalMovedInches = (spentPx + Math.hypot(clampedCx - anchorCx, clampedCy - anchorCy)) / ppi;
     const rawTotalInches = (spentPx + Math.hypot(rawCx - anchorCx, rawCy - anchorCy)) / ppi;
     const maxInches = Number.isFinite(allowance.maxInches) ? allowance.maxInches : allowance.baseMove;
 
-    let badgeStr = "";
-    if (isUnlocked) {
-      badgeStr = `🔓 自由擺放 ${rawTotalInches.toFixed(2)}" (移動參考 ${allowance.baseMove}")`;
-      labelText.style.fill = "#bbf7d0";
-    } else if (ghostBlocked) {
-      badgeStr = `🧱 碰撞阻擋 ${ghostDistInches.toFixed(2)}" (原極限 ${maxInches.toFixed(1)}") ｜ 目前 ${totalMovedInches.toFixed(2)}"`;
-      labelText.style.fill = "#fecaca";
-    } else if (isClamped) {
-      badgeStr = `🔒 已達極限 ${maxInches.toFixed(2)}" (${allowance.label})`;
-      labelText.style.fill = "#fed7aa";
-    } else {
-      badgeStr = `👻 虛影 ${ghostDistInches.toFixed(2)}" ｜ 目前 ${totalMovedInches.toFixed(2)}" / ${maxInches.toFixed(1)}"`;
-      labelText.style.fill = "#e0f2fe";
-    }
+    const showLabel = isUnlocked || showLimitGhost;
+    labelContainer.visible = showLabel;
+    if (showLabel) {
+      let badgeStr = "";
+      if (isUnlocked) {
+        badgeStr = `🔓 自由擺放 ${rawTotalInches.toFixed(2)}" (移動參考 ${allowance.baseMove}")`;
+        labelText.style.fill = "#bbf7d0";
+      } else if (ghostBlocked) {
+        badgeStr = `🧱 碰撞阻擋 ${ghostDistInches.toFixed(2)}" (原極限 ${maxInches.toFixed(1)}") ｜ 目前 ${totalMovedInches.toFixed(2)}"`;
+        labelText.style.fill = "#fecaca";
+      } else {
+        badgeStr = `🔒 已達極限 ${maxInches.toFixed(2)}" (${allowance.label})`;
+        labelText.style.fill = "#fed7aa";
+      }
 
-    labelText.text = badgeStr;
-    const padX = 8;
-    const padY = 4;
-    const tw = (labelText.width || badgeStr.length * 8) + padX * 2;
-    const th = (labelText.height || 16) + padY * 2;
-    if (typeof labelBg.beginFill === "function") {
-      labelBg.lineStyle(1.5, primaryColor, 0.9);
-      labelBg.beginFill(0x111827, 0.88);
-      labelBg.drawRoundedRect(-tw / 2, -th / 2, tw, th, 6);
-      labelBg.endFill();
-    } else if (typeof labelBg.roundRect === "function") {
-      labelBg.roundRect(-tw / 2, -th / 2, tw, th, 6);
-      labelBg.fill({ color: 0x111827, alpha: 0.88 });
-      labelBg.stroke({ width: 1.5, color: primaryColor, alpha: 0.9 });
+      labelText.text = badgeStr;
+      const padX = 8;
+      const padY = 4;
+      const tw = (labelText.width || badgeStr.length * 8) + padX * 2;
+      const th = (labelText.height || 16) + padY * 2;
+      if (typeof labelBg.beginFill === "function") {
+        labelBg.lineStyle(1.5, primaryColor, 0.9);
+        labelBg.beginFill(0x111827, 0.88);
+        labelBg.drawRoundedRect(-tw / 2, -th / 2, tw, th, 6);
+        labelBg.endFill();
+      } else if (typeof labelBg.roundRect === "function") {
+        labelBg.roundRect(-tw / 2, -th / 2, tw, th, 6);
+        labelBg.fill({ color: 0x111827, alpha: 0.88 });
+        labelBg.stroke({ width: 1.5, color: primaryColor, alpha: 0.9 });
+      }
+      labelContainer.position.set(limitCx, limitCy - Math.max(rx, ry) - 18);
     }
-    labelContainer.position.set(limitCx, limitCy - Math.max(rx, ry) - 18);
 
     // 6. Live Edge-to-Edge Distance Lines to Nearest Models on the Board (up to 4)
     const distContainer = node.distContainer;
