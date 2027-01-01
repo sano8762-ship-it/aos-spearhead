@@ -2353,4 +2353,14 @@ dialog .aos-section-card .w-tag,
   background: #e9dec6;
 }
 
+.aos-marker-btn.spawn {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #115e59;
+}
+
+.aos-marker-btn.spawn:hover {
+  background: #115e59;
+}
+
 

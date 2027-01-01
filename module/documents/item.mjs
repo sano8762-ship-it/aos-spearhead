@@ -2,7 +2,8 @@ import { formatKeywordZh } from "../constants.mjs";
 import { getKeywordDescription, highlightKeywordsInHtml } from "../utils/keyword-tooltips.mjs";
 import {
   applyStatusMarker,
-  detectStatusMarkersFromAbility
+  detectStatusMarkersFromAbility,
+  detectTokensFromAbility
 } from "../utils/status-markers.mjs";
 import { AttackFlow } from "../dice/attack-flow.mjs";
 
@@ -72,6 +73,7 @@ export class AosItem extends foundry.documents.Item {
       : "";
 
     const detectedMarkers = detectStatusMarkersFromAbility(this);
+    const detectedTokens = detectTokensFromAbility(this);
     const targetedActors = [...new Set(Array.from(game.user?.targets ?? []).map((t) => t.actor).filter(Boolean))];
     const appliedLines = [];
     if (detectedMarkers.length && targetedActors.length) {
@@ -89,10 +91,22 @@ export class AosItem extends foundry.documents.Item {
       : "";
 
     const escAttr = (v) => String(v || "").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
-    const markerButtonsHtml = detectedMarkers.length
-      ? `<div class="aos-marker-actions">${detectedMarkers
-          .map(
-            (m) => `
+    const tokenButtonsHtml = detectedTokens
+      .map(
+        (t) => `
+          <div class="aos-marker-row">
+            <button type="button" class="aos-marker-btn spawn" data-aos-spawn-token="${t.id}" data-owner-actor-id="${this.actor?.id || ""}">
+              <i class="fa-solid fa-location-dot"></i> 放置指示物單位卡：${t.name.replace(/^【指示物】\s*/, "")}
+            </button>
+          </div>`
+      )
+      .join("");
+
+    const markerButtonsHtml =
+      detectedMarkers.length || detectedTokens.length
+        ? `<div class="aos-marker-actions">${tokenButtonsHtml}${detectedMarkers
+            .map(
+              (m) => `
           <div class="aos-marker-row">
             <button type="button" class="aos-marker-btn apply" data-aos-apply-marker="${m.id}" data-source-name="${escAttr(this.name)}">
               <i class="fa-solid fa-tag"></i> 上狀態：${m.name}
@@ -101,9 +115,9 @@ export class AosItem extends foundry.documents.Item {
               <i class="fa-solid fa-eraser"></i> 移除
             </button>
           </div>`
-          )
-          .join("")}</div>`
-      : "";
+            )
+            .join("")}</div>`
+        : "";
 
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this.actor }),

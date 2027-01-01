@@ -86,7 +86,8 @@ Hooks.once("init", () => {
     formatKeywordZh: (k) => formatKeywordZh(k),
     registerKeywordGlossary: (entries) => KeywordTooltips.registerGlossary(entries),
     applyMarker: (actor, statusId, opts) => StatusMarkers.applyStatusMarker(actor, statusId, opts),
-    removeMarker: (actor, statusId, opts) => StatusMarkers.removeStatusMarker(actor, statusId, opts)
+    removeMarker: (actor, statusId, opts) => StatusMarkers.removeStatusMarker(actor, statusId, opts),
+    spawnToken: (tokenId, opts) => StatusMarkers.spawnTokenActorAndPlace(tokenId, opts)
   };
 
   // Register native Foundry status effects for Spearhead markers (Grudge Mark, Quarry, Strike-first/last, etc.)
