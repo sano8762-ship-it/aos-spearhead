@@ -413,6 +413,45 @@ export function findRayFirstCollision({
   };
 }
 
+/**
+ * Check a rigid-formation drag delta `(dx, dy)` across multiple moving tokens against all
+ * stationary living unit tokens. Returns the earliest collision fraction `minT` in `[0, 1]`
+ * so all co-moving squadmates stop together cleanly without collapsing onto each other.
+ */
+export function computeGroupRayCollision({ items, otherDocs, ppi }) {
+  let minT = 1;
+  let blocked = false;
+  let blockerUnitName = "";
+  let blockerDistPx = 0;
+
+  for (const item of items) {
+    const doc = item.doc;
+    const act = doc?.actor;
+    if (!act || act.type !== "unit") continue;
+    if (act.getFlag?.(SYSTEM_ID, "isBattlefieldToken")) continue;
+    if (Number(act.system?.health?.value ?? 1) <= 0 || Number(act.system?.models?.value ?? 1) <= 0) {
+      continue;
+    }
+    const rayHit = findRayFirstCollision({
+      movingDoc: doc,
+      anchorX: item.anchorX,
+      anchorY: item.anchorY,
+      targetX: item.targetX,
+      targetY: item.targetY,
+      otherDocs,
+      ppi
+    });
+    if (rayHit.blocked && rayHit.t < minT) {
+      minT = rayHit.t;
+      blocked = true;
+      blockerUnitName = act.name || "";
+      blockerDistPx = rayHit.distPx;
+    }
+  }
+
+  return { t: minT, blocked, blockerUnitName, blockerDistPx };
+}
+
 /* ------------------------------------------------------------------ */
 /*  PIXI v7 / v8 Compatible Dashed Geometry Drawing Helpers           */
 /* ------------------------------------------------------------------ */
@@ -540,6 +579,7 @@ export class TokenMoveLimiter {
   /** Fallback batch drag IDs for FVTT v14 preUpdateToken calls */
   static _batchMovingIds = null;
   static _batchMovingIdsAt = 0;
+  static _batchGroupResolvedAt = 0;
 
   static isEnforced() {
     if (TokenMoveLimiter.clientOverride !== null) {
@@ -714,7 +754,13 @@ export class TokenMoveLimiter {
         Number(actor.system?.models?.value ?? 1) > 0 &&
         !TokenMoveLimiter.isAltBypass();
 
-      if (shouldCollide && tokenDoc.parent?.tokens) {
+      const groupAlreadyResolved =
+        Boolean(options?.aosGroupCollisionResolved) ||
+        (TokenMoveLimiter._batchGroupResolvedAt > 0 &&
+          Date.now() - TokenMoveLimiter._batchGroupResolvedAt < 2000 &&
+          TokenMoveLimiter._batchMovingIds?.has?.(tokenDoc.id));
+
+      if (shouldCollide && !groupAlreadyResolved && tokenDoc.parent?.tokens) {
         const batchIdsValid =
           TokenMoveLimiter._batchMovingIds instanceof Set &&
           Date.now() - TokenMoveLimiter._batchMovingIdsAt < 2000;
@@ -972,18 +1018,40 @@ export class TokenMoveLimiter {
         const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
           (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
         );
-        const rayHit = findRayFirstCollision({
-          movingDoc: token.document,
-          anchorX,
-          anchorY,
-          targetX: preCollideX,
-          targetY: preCollideY,
-          otherDocs,
-          ppi
-        });
-        if (rayHit.blocked) {
-          finalX = Math.round(rayHit.x);
-          finalY = Math.round(rayHit.y);
+        if (movingIds && movingIds.size > 1) {
+          const dx = preCollideX - anchorX;
+          const dy = preCollideY - anchorY;
+          const items = [];
+          for (const [id, st] of TokenMoveLimiter.activeDrags.entries()) {
+            const d = token.document.parent.tokens.get(id);
+            if (!d) continue;
+            items.push({
+              doc: d,
+              anchorX: st.originX,
+              anchorY: st.originY,
+              targetX: st.originX + dx,
+              targetY: st.originY + dy
+            });
+          }
+          const grp = computeGroupRayCollision({ items, otherDocs, ppi });
+          if (grp.blocked) {
+            finalX = Math.round(anchorX + dx * grp.t);
+            finalY = Math.round(anchorY + dy * grp.t);
+          }
+        } else {
+          const rayHit = findRayFirstCollision({
+            movingDoc: token.document,
+            anchorX,
+            anchorY,
+            targetX: preCollideX,
+            targetY: preCollideY,
+            otherDocs,
+            ppi
+          });
+          if (rayHit.blocked) {
+            finalX = Math.round(rayHit.x);
+            finalY = Math.round(rayHit.y);
+          }
         }
       }
     }
@@ -1069,19 +1137,42 @@ export class TokenMoveLimiter {
         const otherDocs = Array.from(origToken.document.parent.tokens.values()).filter(
           (doc) => !movingIds || doc.id === origToken.document.id || !movingIds.has(doc.id)
         );
-        const rayHit = findRayFirstCollision({
-          movingDoc: origToken.document,
-          anchorX: originX,
-          anchorY: originY,
-          targetX: preCollideX,
-          targetY: preCollideY,
-          otherDocs,
-          ppi
-        });
-        if (rayHit.blocked) {
-          cloneX = Math.round(rayHit.x);
-          cloneY = Math.round(rayHit.y);
-          wasBlocked = true;
+        if (movingIds && movingIds.size > 1) {
+          const dx = preCollideX - originX;
+          const dy = preCollideY - originY;
+          const items = [];
+          for (const [id, st] of TokenMoveLimiter.activeDrags.entries()) {
+            const d = origToken.document.parent.tokens.get(id);
+            if (!d) continue;
+            items.push({
+              doc: d,
+              anchorX: st.originX,
+              anchorY: st.originY,
+              targetX: st.originX + dx,
+              targetY: st.originY + dy
+            });
+          }
+          const grp = computeGroupRayCollision({ items, otherDocs, ppi });
+          if (grp.blocked) {
+            cloneX = Math.round(originX + dx * grp.t);
+            cloneY = Math.round(originY + dy * grp.t);
+            wasBlocked = true;
+          }
+        } else {
+          const rayHit = findRayFirstCollision({
+            movingDoc: origToken.document,
+            anchorX: originX,
+            anchorY: originY,
+            targetX: preCollideX,
+            targetY: preCollideY,
+            otherDocs,
+            ppi
+          });
+          if (rayHit.blocked) {
+            cloneX = Math.round(rayHit.x);
+            cloneY = Math.round(rayHit.y);
+            wasBlocked = true;
+          }
         }
       }
     }
@@ -1675,6 +1766,7 @@ export function createAosTokenClass(BaseTokenClass) {
           return result;
         }
 
+        // 1) Clamp each token in the batch to its individual movement allowance
         for (const u of updates) {
           const tok = globalThis.canvas?.tokens?.get(u._id);
           if (!tok || tok.actor?.type !== "unit") continue;
@@ -1711,6 +1803,60 @@ export function createAosTokenClass(BaseTokenClass) {
               wpList,
               maxMovePx
             );
+          }
+        }
+
+        // 2) Rigid-formation group collision for multi-token drags:
+        //    stop ALL co-moving squadmates at the earliest contact fraction `minT`
+        //    so nobody slides forward onto a blocked teammate's base!
+        TokenMoveLimiter._batchGroupResolvedAt = 0;
+        if (updates.length > 1) {
+          const movingIds = new Set(updates.map((u) => u._id).filter(Boolean));
+          const scene = globalThis.canvas?.scene;
+          if (scene?.tokens) {
+            const ppi = getPixelsPerInch(scene);
+            const otherDocs = Array.from(scene.tokens.values()).filter((d) => !movingIds.has(d.id));
+            const items = [];
+            for (const u of updates) {
+              const doc = scene.tokens.get(u._id);
+              if (!doc) continue;
+              items.push({
+                update: u,
+                doc,
+                anchorX: doc.x,
+                anchorY: doc.y,
+                targetX: u.x ?? doc.x,
+                targetY: u.y ?? doc.y
+              });
+            }
+            const grp = computeGroupRayCollision({ items, otherDocs, ppi });
+            if (grp.blocked) {
+              for (const item of items) {
+                const dx = item.targetX - item.anchorX;
+                const dy = item.targetY - item.anchorY;
+                if (item.update.x !== undefined || item.update.y !== undefined) {
+                  item.update.x = Math.round(item.anchorX + dx * grp.t);
+                  item.update.y = Math.round(item.anchorY + dy * grp.t);
+                }
+                const wpList = updateOptions?.movement?.[item.doc.id]?.waypoints;
+                if (Array.isArray(wpList) && wpList.length > 0) {
+                  const last = wpList[wpList.length - 1];
+                  updateOptions.movement[item.doc.id].waypoints = [
+                    {
+                      ...last,
+                      x: Math.round(item.anchorX + dx * grp.t),
+                      y: Math.round(item.anchorY + dy * grp.t)
+                    }
+                  ];
+                }
+              }
+              const distIn = (grp.blockerDistPx / ppi).toFixed(2);
+              TokenMoveLimiter.notifyCollisionOnce(grp.blockerUnitName || "編隊", distIn);
+            }
+            TokenMoveLimiter._batchGroupResolvedAt = Date.now();
+            if (updateOptions && typeof updateOptions === "object") {
+              updateOptions.aosGroupCollisionResolved = true;
+            }
           }
         }
       } catch (err) {
