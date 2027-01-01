@@ -918,26 +918,51 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
    * Build HTML for the interactive player Priority Roll-Off chat card.
    */
   static buildRollOffCardHtml(state, ro = {}) {
-    const atkLabel = foundry.utils.escapeHTML(state?.sides?.attacker?.label || "進攻方 Attacker");
-    const defLabel = foundry.utils.escapeHTML(state?.sides?.defender?.label || "防守方 Defender");
     const round = ro.round ?? state?.round ?? 1;
     const isR1 = round === 1;
+    const tid = ro.tableId || null;
+    const tbl = tid ? TableManager.getTable(tid) : null;
+    const seatAUser = tbl?.attackerUserId ? globalThis.game?.users?.get?.(tbl.attackerUserId) : null;
+    const seatBUser = tbl?.defenderUserId ? globalThis.game?.users?.get?.(tbl.defenderUserId) : null;
+
+    const atkLabel = isR1
+      ? foundry.utils.escapeHTML(seatAUser?.name ? `玩家 1：${seatAUser.name}` : "玩家 1 (Player 1)")
+      : foundry.utils.escapeHTML(state?.sides?.attacker?.label || "進攻方 Attacker");
+    const defLabel = isR1
+      ? foundry.utils.escapeHTML(seatBUser?.name ? `玩家 2：${seatBUser.name}` : "玩家 2 (Player 2)")
+      : foundry.utils.escapeHTML(state?.sides?.defender?.label || "防守方 Defender");
+
     const hasAtk = Number.isFinite(ro.attacker);
     const hasDef = Number.isFinite(ro.defender);
     const resolved = Boolean(ro.resolved);
-    const winnerLabel = ro.winnerSide ? foundry.utils.escapeHTML(state?.sides?.[ro.winnerSide]?.label || ro.winnerSide) : "";
+    const winnerLabel = ro.winnerSide
+      ? ro.winnerSide === "attacker"
+        ? (ro.attackerRoller ? foundry.utils.escapeHTML(ro.attackerRoller) : atkLabel)
+        : (ro.defenderRoller ? foundry.utils.escapeHTML(ro.defenderRoller) : defLabel)
+      : "";
+
+    const curUid = globalThis.game?.user?.id || "";
+    const isGM = Boolean(globalThis.game?.user?.isGM);
+    const curRolledAtk = Boolean(curUid && ro.attackerUserId && ro.attackerUserId === curUid);
+    const curRolledDef = Boolean(curUid && ro.defenderUserId && ro.defenderUserId === curUid);
+    const lockAtkBtn = !isGM && curRolledDef;
+    const lockDefBtn = !isGM && curRolledAtk;
 
     const atkControl = hasAtk
       ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.attacker}</span>${ro.attackerRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.attackerRoller)})</small>` : ""}`
-      : `<button type="button" class="aos-chat-btn primary" data-aos-rolloff="attacker"><i class="fa-solid fa-dice-d6"></i> ${atkLabel}擲 1D6</button>`;
+      : `<button type="button" class="aos-chat-btn primary" data-aos-rolloff="attacker" ${lockAtkBtn ? 'disabled title="你已擲過另一邊，請由另一位玩家擲骰"' : ""}><i class="fa-solid fa-dice-d6"></i> ${atkLabel}擲 1D6</button>`;
 
     const defControl = hasDef
       ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.defender}</span>${ro.defenderRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.defenderRoller)})</small>` : ""}`
-      : `<button type="button" class="aos-chat-btn danger" data-aos-rolloff="defender"><i class="fa-solid fa-dice-d6"></i> ${defLabel}擲 1D6</button>`;
+      : `<button type="button" class="aos-chat-btn danger" data-aos-rolloff="defender" ${lockDefBtn ? 'disabled title="你已擲過另一邊，請由另一位玩家擲骰"' : ""}><i class="fa-solid fa-dice-d6"></i> ${defLabel}擲 1D6</button>`;
 
     const headerTitle = resolved
-      ? `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】`
-      : `<i class="fa-solid fa-dice"></i> 請雙方玩家各點擊擲出 1D6！`;
+      ? isR1
+        ? `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】→ 決定攻守方`
+        : `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】`
+      : isR1
+        ? `<i class="fa-solid fa-dice"></i> 請兩位玩家各點一顆擲 1D6（贏家選攻守）！`
+        : `<i class="fa-solid fa-dice"></i> 請雙方玩家各點擊擲出 1D6！`;
 
     const tieNotice = ro.tieNotice
       ? `<p class="aos-damage-alert" style="margin:6px 0 0;font-size:12px;">${ro.tieNotice}</p>`
@@ -954,17 +979,17 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     return `
       <div class="aos-chat-card" data-aos-rolloff-card="1">
         <header class="aos-card-header phase-gold">
-          <span class="phase-tag">${isR1 ? "戰前擲骰比先後攻 Roll-Off" : `第 ${round} 輪 · 先攻擲骰 Priority Roll`}</span>
+          <span class="phase-tag">${isR1 ? "戰前擲骰決定攻守 Roll-Off" : `第 ${round} 輪 · 先攻擲骰 Priority Roll`}</span>
           <h4>${headerTitle}</h4>
         </header>
         <div class="aos-card-body">
           <div style="display:flex;flex-direction:column;gap:6px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong>🔵 ${atkLabel}</strong>
+              <strong>${isR1 ? "🎲" : "🔵"} ${atkLabel}</strong>
               <div>${atkControl}</div>
             </div>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <strong>🔴 ${defLabel}</strong>
+              <strong>${isR1 ? "🎲" : "🔴"} ${defLabel}</strong>
               <div>${defControl}</div>
             </div>
           </div>
@@ -994,6 +1019,19 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         const ro = message.flags?.[SYSTEM_ID]?.rollOff;
         if (!ro || ro.resolved) return;
 
+        const curUser = globalThis.game?.user;
+        const curUid = curUser?.id || "";
+        const isGM = Boolean(curUser?.isGM);
+
+        // Enforce one roll per player (non-GM cannot roll both sides)
+        if (!isGM && (act === "attacker" || act === "defender")) {
+          const otherUid = act === "attacker" ? ro.defenderUserId : ro.attackerUserId;
+          if (otherUid && curUid && otherUid === curUid) {
+            globalThis.ui?.notifications?.warn?.("你已經擲過另一邊了！請由另一位玩家點擊擲骰。");
+            return;
+          }
+        }
+
         btn.disabled = true;
         try {
           if (act === "auto") {
@@ -1007,10 +1045,11 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
               both: {
                 attacker: rAtk.total,
                 defender: rDef.total,
-                rollerName: globalThis.game?.user?.name || "系統"
+                rollerName: curUser?.name || "系統",
+                rollerUserId: curUid
               }
             };
-            if (globalThis.game?.user?.isGM || message.author?.id === globalThis.game?.user?.id) {
+            if (isGM || message.author?.id === curUid) {
               await BattleTrackerApp.applyRollOffResult(message, payload);
             } else {
               globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
@@ -1018,15 +1057,17 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           } else if (act === "attacker" || act === "defender") {
             const r = await new foundry.dice.Roll("1d6").evaluate();
             await show3DDice(r);
-            const rollerName = globalThis.game?.user?.name || "";
+            const rollerName = curUser?.name || "";
             const payload = {
               type: "rollOffSubmit",
               messageId: message.id,
               side: act,
               value: r.total,
-              rollerName
+              rollerName,
+              rollerUserId: curUid,
+              isGM
             };
-            if (globalThis.game?.user?.isGM || message.author?.id === globalThis.game?.user?.id) {
+            if (isGM || message.author?.id === curUid) {
               await BattleTrackerApp.applyRollOffResult(message, payload);
             } else {
               globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
@@ -1044,7 +1085,10 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   /**
    * Apply a player's submitted 1D6 result to the Roll-Off chat card (runs on GM or message author).
    */
-  static async applyRollOffResult(message, { side, value, rollerName = "", both = null } = {}) {
+  static async applyRollOffResult(
+    message,
+    { side, value, rollerName = "", rollerUserId = "", isGM = false, both = null } = {}
+  ) {
     if (!message) return;
     const prev = foundry.utils.deepClone(message.flags?.[SYSTEM_ID]?.rollOff || {});
     if (prev.resolved) return;
@@ -1058,12 +1102,22 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       ro.defender = Number(both.defender);
       ro.attackerRoller = both.rollerName || "系統";
       ro.defenderRoller = both.rollerName || "系統";
+      ro.attackerUserId = both.rollerUserId || "";
+      ro.defenderUserId = both.rollerUserId || "";
     } else if (side === "attacker" && !Number.isFinite(ro.attacker)) {
+      if (!isGM && rollerUserId && ro.defenderUserId && ro.defenderUserId === rollerUserId) {
+        return;
+      }
       ro.attacker = Number(value);
       ro.attackerRoller = rollerName;
+      ro.attackerUserId = rollerUserId;
     } else if (side === "defender" && !Number.isFinite(ro.defender)) {
+      if (!isGM && rollerUserId && ro.attackerUserId && ro.attackerUserId === rollerUserId) {
+        return;
+      }
       ro.defender = Number(value);
       ro.defenderRoller = rollerName;
+      ro.defenderUserId = rollerUserId;
     } else {
       return;
     }
@@ -1077,11 +1131,13 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     if (bothDone) {
       if (ro.attacker === ro.defender) {
         // User ruling (#10): ALL rounds re-roll ties until there is a clear winner!
-        ro.tieNotice = `平手！（${ro.attacker} vs ${ro.defender}）請雙方重新點擊「擲 1D6」重骰！`;
+        ro.tieNotice = `平手！（${ro.attacker} vs ${ro.defender}）請兩位玩家重新點擊「擲 1D6」重骰！`;
         ro.attacker = null;
         ro.defender = null;
         ro.attackerRoller = "";
         ro.defenderRoller = "";
+        ro.attackerUserId = "";
+        ro.defenderUserId = "";
       } else {
         winnerSide = ro.attacker > ro.defender ? "attacker" : "defender";
         ro.resolved = true;
@@ -1097,7 +1153,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     if (shouldFinalize && winnerSide) {
       await BattleTrackerApp.finalizePriorityRollOff(tid, winnerSide, atkFinal, defFinal, {
-        round: ro.round
+        round: ro.round,
+        slotANameOverride: ro.attackerRoller || "",
+        slotBNameOverride: ro.defenderRoller || ""
       });
     }
   }
@@ -1117,6 +1175,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         defender: null,
         attackerRoller: "",
         defenderRoller: "",
+        attackerUserId: "",
+        defenderUserId: "",
         resolved: false,
         winnerSide: null,
         tieNotice: ""
@@ -1174,7 +1234,13 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
    * Open the Round 1 setup dialog (Defender picks Realm/Board/Deployment) or Round 2+ first-turn choice
    * after both players finish rolling priority.
    */
-  static async finalizePriorityRollOff(tid, winnerSide, atkTotal, defTotal, { round = null } = {}) {
+  static async finalizePriorityRollOff(
+    tid,
+    winnerSide,
+    atkTotal,
+    defTotal,
+    { round = null, slotANameOverride = "", slotBNameOverride = "" } = {}
+  ) {
     const state = BattleTrackerApp.getState(tid);
     const activeRound = round ?? state.round;
 
@@ -1205,8 +1271,14 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
           return `<option value="${foundry.utils.escapeHTML(b.id)}" ${sel}>${foundry.utils.escapeHTML(b.label)}</option>`;
         }).join("");
 
-      const slotAName = (tbl?.attackerUserId && globalThis.game?.users?.get?.(tbl.attackerUserId)?.name) || state.sides.attacker.label || "玩家 A";
-      const slotBName = (tbl?.defenderUserId && globalThis.game?.users?.get?.(tbl.defenderUserId)?.name) || state.sides.defender.label || "玩家 B";
+      const slotAName =
+        slotANameOverride ||
+        (tbl?.attackerUserId && globalThis.game?.users?.get?.(tbl.attackerUserId)?.name) ||
+        "玩家 1";
+      const slotBName =
+        slotBNameOverride ||
+        (tbl?.defenderUserId && globalThis.game?.users?.get?.(tbl.defenderUserId)?.name) ||
+        "玩家 2";
       const winnerName = winnerSide === "attacker" ? slotAName : slotBName;
       const loserName = winnerSide === "attacker" ? slotBName : slotAName;
       const winVal = winnerSide === "attacker" ? atkTotal : defTotal;
