@@ -12,7 +12,7 @@ import { validateTokenPlacement } from "./deployment-validator.mjs";
  * - Objectives, Terrain, and Slain units (`health <= 0` or `models <= 0`) are never restricted.
  */
 export function getUnitMoveAllowance(actor) {
-  if (!actor || actor.type !== "unit") {
+  if (!actor || actor.type !== "unit" || actor.getFlag?.(SYSTEM_ID, "isBattlefieldToken")) {
     return { enforced: false, maxInches: Infinity, baseMove: 0, mode: "none", label: "" };
   }
 
