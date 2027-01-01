@@ -905,20 +905,228 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   /**
-   * Perform an immediate 1D6 vs 1D6 priority roll-off.
-   * On Round 1: auto-rerolls ties, lets players decide Attacker (先攻) / Defender (後攻),
-   * lets the Defender pick Battlefield Realm side, Battlemat Board floor, and Deployment (對邊/斜邊),
-   * swaps the live Scene board immediately, and displays the deployable zones overlay!
+   * Build HTML for the interactive player Priority Roll-Off chat card.
    */
-  static async runPriorityRollOff(tableId = null) {
+  static buildRollOffCardHtml(state, ro = {}) {
+    const atkLabel = foundry.utils.escapeHTML(state?.sides?.attacker?.label || "進攻方 Attacker");
+    const defLabel = foundry.utils.escapeHTML(state?.sides?.defender?.label || "防守方 Defender");
+    const round = ro.round ?? state?.round ?? 1;
+    const isR1 = round === 1;
+    const hasAtk = Number.isFinite(ro.attacker);
+    const hasDef = Number.isFinite(ro.defender);
+    const resolved = Boolean(ro.resolved);
+    const winnerLabel = ro.winnerSide ? foundry.utils.escapeHTML(state?.sides?.[ro.winnerSide]?.label || ro.winnerSide) : "";
+
+    const atkControl = hasAtk
+      ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.attacker}</span>${ro.attackerRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.attackerRoller)})</small>` : ""}`
+      : `<button type="button" class="aos-chat-btn primary" data-aos-rolloff="attacker"><i class="fa-solid fa-dice-d6"></i> ${atkLabel}擲 1D6</button>`;
+
+    const defControl = hasDef
+      ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.defender}</span>${ro.defenderRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.defenderRoller)})</small>` : ""}`
+      : `<button type="button" class="aos-chat-btn danger" data-aos-rolloff="defender"><i class="fa-solid fa-dice-d6"></i> ${defLabel}擲 1D6</button>`;
+
+    const headerTitle = resolved
+      ? `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】`
+      : `<i class="fa-solid fa-dice"></i> 請雙方玩家各點擊擲出 1D6！`;
+
+    const tieNotice = ro.tieNotice
+      ? `<p class="aos-damage-alert" style="margin:6px 0 0;font-size:12px;">${ro.tieNotice}</p>`
+      : "";
+
+    const autoBtn = !resolved
+      ? `<div style="margin-top:8px;text-align:right;">
+           <button type="button" class="aos-chat-btn" style="font-size:11px;opacity:0.85;" data-aos-rolloff="auto" title="單人測試或 GM 代雙方一次擲完">
+             <i class="fa-solid fa-bolt"></i> 系統代雙方擲骰
+           </button>
+         </div>`
+      : "";
+
+    return `
+      <div class="aos-chat-card" data-aos-rolloff-card="1">
+        <header class="aos-card-header phase-gold">
+          <span class="phase-tag">${isR1 ? "戰前擲骰比先後攻 Roll-Off" : `第 ${round} 輪 · 先攻擲骰 Priority Roll`}</span>
+          <h4>${headerTitle}</h4>
+        </header>
+        <div class="aos-card-body">
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong>🔵 ${atkLabel}</strong>
+              <div>${atkControl}</div>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong>🔴 ${defLabel}</strong>
+              <div>${defControl}</div>
+            </div>
+          </div>
+          ${tieNotice}
+          ${autoBtn}
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Bind interactive player Roll-Off button listeners on rendered chat cards.
+   */
+  static bindRollOffListeners(message, html) {
+    const root = html instanceof HTMLElement ? html : html?.[0];
+    if (!root) return;
+    const buttons = root.querySelectorAll("[data-aos-rolloff]");
+    if (!buttons.length) return;
+
+    buttons.forEach((btn) => {
+      if (btn.dataset.aosRolloffBound === "1") return;
+      btn.dataset.aosRolloffBound = "1";
+      btn.addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        const act = btn.dataset.aosRolloff;
+        if (!act) return;
+        const ro = message.flags?.[SYSTEM_ID]?.rollOff;
+        if (!ro || ro.resolved) return;
+
+        btn.disabled = true;
+        try {
+          if (act === "auto") {
+            const rAtk = await new foundry.dice.Roll("1d6").evaluate();
+            const rDef = await new foundry.dice.Roll("1d6").evaluate();
+            const payload = {
+              type: "rollOffSubmit",
+              messageId: message.id,
+              both: {
+                attacker: rAtk.total,
+                defender: rDef.total,
+                rollerName: globalThis.game?.user?.name || "系統"
+              }
+            };
+            if (globalThis.game?.user?.isGM || message.author?.id === globalThis.game?.user?.id) {
+              await BattleTrackerApp.applyRollOffResult(message, payload);
+            } else {
+              globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
+            }
+          } else if (act === "attacker" || act === "defender") {
+            const r = await new foundry.dice.Roll("1d6").evaluate();
+            const rollerName = globalThis.game?.user?.name || "";
+            const payload = {
+              type: "rollOffSubmit",
+              messageId: message.id,
+              side: act,
+              value: r.total,
+              rollerName
+            };
+            if (globalThis.game?.user?.isGM || message.author?.id === globalThis.game?.user?.id) {
+              await BattleTrackerApp.applyRollOffResult(message, payload);
+            } else {
+              globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
+              globalThis.ui?.notifications?.info?.(`你已擲出 ${r.total} 點，等待對手擲骰…`);
+            }
+          }
+        } catch (err) {
+          console.error("[aos-spearhead] roll-off error:", err);
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  /**
+   * Apply a player's submitted 1D6 result to the Roll-Off chat card (runs on GM or message author).
+   */
+  static async applyRollOffResult(message, { side, value, rollerName = "", both = null } = {}) {
+    if (!message) return;
+    const prev = foundry.utils.deepClone(message.flags?.[SYSTEM_ID]?.rollOff || {});
+    if (prev.resolved) return;
+
+    const tid = prev.tableId || TableManager.getUserTableId();
+    const state = BattleTrackerApp.getState(tid);
+    const ro = { ...prev, tieNotice: "" };
+
+    if (both) {
+      ro.attacker = Number(both.attacker);
+      ro.defender = Number(both.defender);
+      ro.attackerRoller = both.rollerName || "系統";
+      ro.defenderRoller = both.rollerName || "系統";
+    } else if (side === "attacker" && !Number.isFinite(ro.attacker)) {
+      ro.attacker = Number(value);
+      ro.attackerRoller = rollerName;
+    } else if (side === "defender" && !Number.isFinite(ro.defender)) {
+      ro.defender = Number(value);
+      ro.defenderRoller = rollerName;
+    } else {
+      return;
+    }
+
+    const bothDone = Number.isFinite(ro.attacker) && Number.isFinite(ro.defender);
+    let winnerSide = null;
+    let shouldFinalize = false;
+    let atkFinal = ro.attacker;
+    let defFinal = ro.defender;
+
+    if (bothDone) {
+      if (ro.round === 1 && ro.attacker === ro.defender) {
+        // Round 1 tie → clear both so players actually re-roll themselves!
+        ro.tieNotice = `平手！（${ro.attacker} vs ${ro.defender}）請雙方重新點擊「擲 1D6」重骰！`;
+        ro.attacker = null;
+        ro.defender = null;
+        ro.attackerRoller = "";
+        ro.defenderRoller = "";
+      } else {
+        if (ro.attacker > ro.defender) winnerSide = "attacker";
+        else if (ro.defender > ro.attacker) winnerSide = "defender";
+        else {
+          winnerSide = state.firstTurnSide || "attacker";
+          ro.tieNotice = `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
+        }
+        ro.resolved = true;
+        ro.winnerSide = winnerSide;
+        shouldFinalize = true;
+      }
+    }
+
+    await message.update({
+      content: BattleTrackerApp.buildRollOffCardHtml(state, ro),
+      [`flags.${SYSTEM_ID}.rollOff`]: ro
+    });
+
+    if (shouldFinalize && winnerSide) {
+      await BattleTrackerApp.finalizePriorityRollOff(tid, winnerSide, atkFinal, defFinal, {
+        round: ro.round
+      });
+    }
+  }
+
+  /**
+   * Prompt players to roll their own 1D6 for priority (or auto-roll if mode === "auto").
+   */
+  static async runPriorityRollOff(tableId = null, { mode = "prompt" } = {}) {
     const tid = tableId || BattleTrackerApp.instance?.getActiveTableId() || TableManager.getUserTableId();
     const state = BattleTrackerApp.getState(tid);
+
+    if (mode !== "auto") {
+      const ro = {
+        tableId: tid,
+        round: state.round,
+        attacker: null,
+        defender: null,
+        attackerRoller: "",
+        defenderRoller: "",
+        resolved: false,
+        winnerSide: null,
+        tieNotice: ""
+      };
+      await postTableChatMessage(tid, {
+        flags: { [SYSTEM_ID]: { rollOff: ro } },
+        content: BattleTrackerApp.buildRollOffCardHtml(state, ro)
+      });
+      globalThis.ui?.notifications?.info?.(
+        "🎲 已發出擲骰提示！請進攻方與防守方各自點擊聊天室的「擲 1D6」按鈕完成拼點。"
+      );
+      return;
+    }
 
     let atkRoll = await new foundry.dice.Roll("1d6").evaluate();
     let defRoll = await new foundry.dice.Roll("1d6").evaluate();
     let rerollCount = 0;
 
-    // On Round 1 pre-battle roll-off, reroll ties until there is a clear winner
     while (state.round === 1 && atkRoll.total === defRoll.total && rerollCount < 10) {
       rerollCount++;
       atkRoll = await new foundry.dice.Roll("1d6").evaluate();
@@ -927,11 +1135,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     let winnerSide = "attacker";
     let tieNote = "";
-    if (atkRoll.total > defRoll.total) {
-      winnerSide = "attacker";
-    } else if (defRoll.total > atkRoll.total) {
-      winnerSide = "defender";
-    } else {
+    if (atkRoll.total > defRoll.total) winnerSide = "attacker";
+    else if (defRoll.total > atkRoll.total) winnerSide = "defender";
+    else {
       winnerSide = state.firstTurnSide || "attacker";
       tieNote =
         state.round === 1
@@ -944,21 +1150,30 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
 
     await postTableChatMessage(tid, {
       rolls: [atkRoll, defRoll],
-      content: `
-        <div class="aos-chat-card">
-          <header class="aos-card-header phase-gold">
-            <span class="phase-tag">${state.round === 1 ? "戰前擲骰比先後攻 Roll-Off" : `第 ${state.round} 輪 · 先攻擲骰 Priority Roll`}</span>
-            <h4><i class="fa-solid fa-dice"></i> 拼點贏家：【${state.sides[winnerSide].label}】</h4>
-          </header>
-          <div class="aos-card-body">
-            <p style="margin:0;">${state.sides.attacker.label}：<span class="die-pip hit">${atkRoll.total}</span> ｜ ${state.sides.defender.label}：<span class="die-pip hit">${defRoll.total}</span></p>
-            ${tieNote ? `<p class="aos-rule-hint" style="margin:4px 0 0;">${tieNote}</p>` : ""}
-          </div>
-        </div>
-      `
+      content: BattleTrackerApp.buildRollOffCardHtml(state, {
+        round: state.round,
+        attacker: atkRoll.total,
+        defender: defRoll.total,
+        resolved: true,
+        winnerSide,
+        tieNotice: tieNote
+      })
     });
 
-    if (state.round === 1) {
+    await BattleTrackerApp.finalizePriorityRollOff(tid, winnerSide, atkRoll.total, defRoll.total, {
+      round: state.round
+    });
+  }
+
+  /**
+   * Open the Round 1 setup dialog (Defender picks Realm/Board/Deployment) or Round 2+ first-turn choice
+   * after both players finish rolling priority.
+   */
+  static async finalizePriorityRollOff(tid, winnerSide, atkTotal, defTotal, { round = null } = {}) {
+    const state = BattleTrackerApp.getState(tid);
+    const activeRound = round ?? state.round;
+
+    if (activeRound === 1) {
       const { BATTLEMAT_BOARDS, BattlefieldGenerator } = await import("./battlefield-generator.mjs");
       const bp = DataPackManager.getActiveBattlepack(state.battlepackId);
       const realms = bp.realms || [{ id: "aqshy", label: "熔岩戰場 A" }, { id: "ghyran", label: "翡翠戰場 B" }];
@@ -991,7 +1206,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         content: `
           <div class="aos-form-grid">
             <p class="aos-rule-hint" style="margin:0 0 6px;">
-              🎲 拼點結果：<strong>${foundry.utils.escapeHTML(state.sides.attacker.label)} ${atkRoll.total} 點</strong> vs <strong>${foundry.utils.escapeHTML(state.sides.defender.label)} ${defRoll.total} 點</strong> → 贏家 <strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。
+              🎲 拼點結果：<strong>${foundry.utils.escapeHTML(state.sides.attacker.label)} ${atkTotal} 點</strong> vs <strong>${foundry.utils.escapeHTML(state.sides.defender.label)} ${defTotal} 點</strong> → 贏家 <strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。
             </p>
             <div class="form-group">
               <label>① 角色分配（誰先攻＝進攻方／誰後攻＝防守方）</label>
@@ -1015,8 +1230,8 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             <div class="form-group">
               <label>④ 後攻方（防守方）選擇部署方式 Deployment（確認後立即顯示可部署區域）</label>
               <select name="deployment">
-                <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，中央 6" 緩衝帶）</option>
-                <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向 6" 緩衝帶）</option>
+                <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，距中線單邊 6"／總寬 12" 緩衝帶）</option>
+                <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向單邊 6"／總寬 12" 緩衝帶）</option>
               </select>
             </div>
             <div class="form-group">
@@ -1095,7 +1310,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             <div class="aos-card-body">
               <p style="margin:0 0 4px;"><strong>先攻（進攻方）：</strong>${updated.sides.attacker.label} ｜ <strong>後攻（防守方）：</strong>${updated.sides.defender.label}</p>
               <p style="margin:0 0 4px;"><strong>後攻選定場地：</strong>${chosenRealm} / ${chosenBoard}</p>
-              <p style="margin:0;">戰場可部署區域與 6" 中立緩衝帶已顯示，請雙方依顏色分區部署完畢後點擊「開輪擲骰抽牌」！</p>
+              <p style="margin:0;">戰場可部署區域與單邊 6"（總寬 12"）中立緩衝帶已顯示，請雙方依顏色分區部署完畢後點擊「開輪擲骰抽牌」！</p>
             </div>
           </div>
         `
@@ -1113,7 +1328,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       : "";
 
     const chosenFirst = await DialogV2.wait({
-      window: { title: `第 ${state.round} 輪先手權選擇 — ${state.sides[winnerSide].label} 獲勝` },
+      window: { title: `第 ${activeRound} 輪先手權選擇 — ${state.sides[winnerSide].label} 獲勝` },
       position: { width: 450 },
       content: `
         <div>
@@ -1168,7 +1383,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       content: `
         <div class="aos-chat-card">
           <header class="aos-card-header phase-dark">
-            <span class="phase-tag">第 ${state.round} 輪先手確認</span>
+            <span class="phase-tag">第 ${activeRound} 輪先手確認</span>
             <h4>本輪由【${state.sides[chosenFirst].label}】擔任先手！</h4>
           </header>
           ${seizedMsg ? `<div class="aos-card-body"><p class="aos-rule-hint" style="margin:0;">${seizedMsg}</p></div>` : ""}

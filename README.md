@@ -1,5 +1,5 @@
 # 先鋒戰棋系統 (Spearhead Skirmish Wargame System)
-**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.5`)**
+**專為 Foundry VTT Version 14 打造的奇幻微縮模型戰棋規則系統 (`aos-spearhead`，當前版本 `v1.9.6`)**
 
 > **版權與合規聲明 (Disclaimer)**  
 > 本公開儲存庫僅提供通用的桌面微縮模型戰棋規則運算、幾何底盤測距、骰子結算與戰局階段 UI 框架（MIT 授權），**不包含任何第三方廠商的官方單位數值、背景故事、商標或卡牌規則原文**。玩家可自行建立單位卷軸，或透過本系統的 `DataPackManager` 載入個人自用的 `.json` 資料包與私有擴充模組。
@@ -18,7 +18,7 @@ https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.jso
 點擊 **Install** 即可完成安裝，未來有新版亦可於後台一鍵 Check for Updates！
 
 ### 方法 B：手動解壓安裝
-下載 Release 的原始碼壓縮檔（或 `v1.9.5.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
+下載 Release 的原始碼壓縮檔（或 `v1.9.6.zip`），解壓縮至 Foundry VTT 的 `Data/systems/aos-spearhead/` 資料夾下即可。
 
 ---
 

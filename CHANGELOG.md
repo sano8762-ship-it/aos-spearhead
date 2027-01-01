@@ -2,6 +2,12 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.6] - 2027-01-01
+- **Interactive player Priority Roll-Off prompt**: Clicking `先攻` / `先攻擲骰` now posts an interactive Roll-Off prompt card to the table's chat so **Attacker and Defender each click their own `擲 1D6` button** (evaluating Dice So Nice / dice on the player's client and syncing to the active GM via `rollOffSubmit` socket).
+- Round 1 ties automatically clear and prompt both players to re-roll; once resolved, the Round 1 setup dialog (or Round 2+ first-turn choice) opens automatically.
+- Includes a subtle `系統代雙方擲骰` fallback button for solo testing.
+- Updated remaining `6" 緩衝帶` labels inside the Round 1 setup dialog & summary card to `距中線單邊 6"（總寬 12"）緩衝帶`.
+
 ## [1.9.5] - 2027-01-01
 - Fixed BattleTracker 7-phase button (`.phase-step`) overflow where FVTT v14's default fixed `<button>` height pushed icons above the border; added `height: auto !important; min-height: 46px; justify-content: center; line-height: 1.2;` and clean icon/label spacing.
 

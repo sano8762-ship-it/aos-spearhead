@@ -351,6 +351,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
 /* -------------------------------------------- */
 Hooks.on("renderChatMessageHTML", (message, html) => {
   AttackFlow.bindChatListeners(message, html);
+  BattleTrackerApp.bindRollOffListeners(message, html);
 
   const root = html instanceof HTMLElement ? html : html[0];
   root?.querySelectorAll("[data-aos-quickstart]").forEach((btn) => {
@@ -497,6 +498,11 @@ Hooks.once("ready", async () => {
         null;
       if (sc) {
         await BattlefieldGenerator.switchCurrentSceneBoard(payload.boardId, { scene: sc });
+      }
+    } else if (payload?.type === "rollOffSubmit" && payload.messageId) {
+      const msg = game.messages?.get(payload.messageId);
+      if (msg) {
+        await BattleTrackerApp.applyRollOffResult(msg, payload);
       }
     }
   });
