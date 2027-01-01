@@ -1,5 +1,6 @@
-import { SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
+import { SPEARHEAD_BOARD, SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
 import { getPixelsPerInch } from "./measurement.mjs";
+import { validateTokenPlacement } from "./deployment-validator.mjs";
 
 /**
  * Determine the single-drag movement allowance (in inches) for an Actor.
@@ -616,12 +617,60 @@ export class TokenMoveLimiter {
       const actor = tokenDoc.actor;
       const allowance = getUnitMoveAllowance(actor);
 
-      // Consume one-time reinforcement free deployment flag after placement
+      // 0) Reinforcement / Special Reinforcement placement validation
       if (allowance.isFreeDeploy) {
+        const ruleId = actor.getFlag?.(SYSTEM_ID, "deployRule") || "standard_reinforce";
+        if (!TokenMoveLimiter.isAltBypass() && tokenDoc.parent?.tokens) {
+          const otherDocs = Array.from(tokenDoc.parent.tokens.values());
+          const deployMode = TokenMoveLimiter.getCurrentDeploymentMode(tokenDoc.parent);
+          const check = validateTokenPlacement({
+            tokenDoc,
+            destX: changed.x ?? tokenDoc.x,
+            destY: changed.y ?? tokenDoc.y,
+            ruleId,
+            deploymentMode: deployMode,
+            otherDocs
+          });
+          if (!check.ok) {
+            delete changed.x;
+            delete changed.y;
+            TokenMoveLimiter.notifyIllegalDeployOnce(actor.name, check.rule.label, check.reasons);
+            return false;
+          }
+        }
+        // Legal placement: consume one-time reinforcement flag
         queueMicrotask(() => {
-          actor?.update?.({ "system.turnState.moveCapMode": "" });
+          actor?.update?.({
+            "system.turnState.moveCapMode": "",
+            [`flags.${SYSTEM_ID}.-=deployRule`]: null
+          });
         });
         return;
+      }
+
+      // 0b) Deployment-phase friendly territory enforcement (before Battle Round 1 starts or phaseId === "deploy")
+      if (
+        actor?.type === "unit" &&
+        !actor.getFlag?.(SYSTEM_ID, "isBattlefieldToken") &&
+        !TokenMoveLimiter.isAltBypass() &&
+        TokenMoveLimiter.isDeploymentPhase(tokenDoc.parent)
+      ) {
+        const otherDocs = Array.from(tokenDoc.parent?.tokens?.values?.() ?? []);
+        const deployMode = TokenMoveLimiter.getCurrentDeploymentMode(tokenDoc.parent);
+        const check = validateTokenPlacement({
+          tokenDoc,
+          destX: changed.x ?? tokenDoc.x,
+          destY: changed.y ?? tokenDoc.y,
+          ruleId: "deploy_phase",
+          deploymentMode: deployMode,
+          otherDocs
+        });
+        if (!check.ok) {
+          delete changed.x;
+          delete changed.y;
+          TokenMoveLimiter.notifyIllegalDeployOnce(actor.name, check.rule.label, check.reasons);
+          return false;
+        }
       }
 
       const ppi = getPixelsPerInch(tokenDoc.parent);
@@ -700,6 +749,41 @@ export class TokenMoveLimiter {
     Hooks.on("canvasTearDown", () => {
       TokenMoveLimiter.destroyOverlay();
     });
+  }
+
+  static getCurrentDeploymentMode(scene) {
+    try {
+      const table = globalThis.game?.aosSpearhead?.getActiveTableState?.(scene);
+      if (table?.deployment === "diagonal") return "diagonal";
+      const tables = globalThis.game?.settings?.get?.(SYSTEM_ID, "tablesConfig");
+      const activeId = globalThis.game?.user?.getFlag?.(SYSTEM_ID, "activeTableId") || "table_1";
+      const st = tables?.states?.[activeId];
+      if (st?.deployment === "diagonal") return "diagonal";
+    } catch (_) {
+      /* ignore */
+    }
+    return "horizontal";
+  }
+
+  static isDeploymentPhase(_scene) {
+    try {
+      const tables = globalThis.game?.settings?.get?.(SYSTEM_ID, "tablesConfig");
+      const activeId = globalThis.game?.user?.getFlag?.(SYSTEM_ID, "activeTableId") || "table_1";
+      const st = tables?.states?.[activeId];
+      if (!st) return false;
+      const curPhase = TURN_PHASES[st.phaseIndex ?? 0];
+      return curPhase?.id === "deploy" || st.round === 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static notifyIllegalDeployOnce(unitName, ruleLabel, reasons = []) {
+    const now = Date.now();
+    if (now - TokenMoveLimiter._lastToastAt < 1800) return;
+    TokenMoveLimiter._lastToastAt = now;
+    const detail = reasons.length ? `：${reasons.join("；")}` : "";
+    ui.notifications?.warn(`🚫 【${unitName}】不合規放置（${ruleLabel}）${detail}（按住 Alt 可暫時忽略）`);
   }
 
   static notifyCollisionOnce(unitName) {

@@ -1,4 +1,5 @@
 import { BASE_PRESETS, MM_PER_INCH, SYSTEM_ID } from "../constants.mjs";
+import { DEPLOYMENT_RULES, detectSpecialRulesForActor } from "../canvas/deployment-validator.mjs";
 
 /**
  * Custom Actor Document class for Spearhead Skirmish Wargame System (FVTT v14).
@@ -358,6 +359,39 @@ export class AosActor extends foundry.documents.Actor {
     const maxModels = this.system.models.max;
     const maxHealth = Math.max(this.system.health.max, maxModels * this.system.woundsPerModel);
 
+    // Detect any special reinforcement / redeploy rules on this unit or its army folder
+    const specialRules = detectSpecialRulesForActor(this);
+    let chosenRule = DEPLOYMENT_RULES.standard_reinforce;
+    if (specialRules.length > 0 && foundry.applications?.api?.DialogV2) {
+      const opts = [DEPLOYMENT_RULES.standard_reinforce, ...specialRules];
+      const optionsHtml = opts
+        .map(
+          (r, i) => `
+          <label class="aos-loadout-opt" style="display:flex;gap:8px;padding:7px 9px;border-radius:6px;border:1px solid #d6c8aa;margin-bottom:5px;cursor:pointer;background:#fbf8f1;color:#1f1c18;">
+            <input type="radio" name="deployRuleId" value="${r.id}" ${i === 0 ? "checked" : ""} style="margin-top:3px;flex-shrink:0;" />
+            <div style="font-size:12.5px;color:#1f1c18;"><strong style="color:#1f1c18;">${r.label}</strong></div>
+          </label>`
+        )
+        .join("");
+      const picked = await foundry.applications.api.DialogV2.wait({
+        window: { title: `選擇增援規則 — ${this.name}`, icon: "fa-solid fa-people-group" },
+        position: { width: 520 },
+        content: `<div style="max-height:360px;overflow-y:auto;"><p style="margin-top:0;font-size:12.5px;">偵測到此軍團擁有<strong>特殊增援／重新部署規則</strong>，請選擇本次要套用的放置限制（放置時系統會自動驗證是否合規）：</p>${optionsHtml}</div>`,
+        buttons: [
+          {
+            action: "ok",
+            label: "套用並呼叫增援",
+            icon: "fa-solid fa-check",
+            default: true,
+            callback: (_ev, btn) => btn.form?.elements?.deployRuleId?.value || "standard_reinforce"
+          },
+          { action: "cancel", label: "取消", icon: "fa-solid fa-xmark", callback: () => null }
+        ]
+      });
+      if (!picked) return;
+      chosenRule = DEPLOYMENT_RULES[picked] || DEPLOYMENT_RULES.standard_reinforce;
+    }
+
     await this.update({
       "system.models.value": maxModels,
       "system.health.max": maxHealth,
@@ -374,7 +408,8 @@ export class AosActor extends foundry.documents.Actor {
         controlBonus: 0,
         moveCapOverride: 0,
         moveCapMode: "freeDeploy"
-      }
+      },
+      [`flags.${SYSTEM_ID}.deployRule`]: chosenRule.id
     });
 
     await ChatMessage.create({
@@ -386,8 +421,8 @@ export class AosActor extends foundry.documents.Actor {
             <h4>呼叫增援 Call for Reinforcements — ${this.name}</h4>
           </header>
           <div class="aos-card-body">
-            <p>已將<strong>滿編替代單位</strong>（<strong>${maxModels}</strong> 個模型 / <strong>${maxHealth}</strong> 點總生命）投入戰場！（下次拖曳此單位將自動解鎖距離以便擺放進場）</p>
-            <p class="aos-rule-hint">部署限制：必須完全部署於<strong>友方領土 (Friendly Territory)</strong> 內、完全位於<strong>戰場邊緣 6" 內</strong>，且<strong>不在敵方 3" 近戰範圍內</strong>。此替代單位陣亡後不可再次被增援。</p>
+            <p>已將<strong>滿編替代單位</strong>（<strong>${maxModels}</strong> 個模型 / <strong>${maxHealth}</strong> 點總生命）投入戰場！（下次拖曳此單位將自動啟用<strong>合規位置驗證</strong>）</p>
+            <p class="aos-rule-hint">本次套用規則：<strong>${chosenRule.label}</strong>（違規位置會自動擋回；按住 <code>Alt</code> 可強制擺放）。此替代單位陣亡後不可再次被增援。</p>
           </div>
         </div>
       `
