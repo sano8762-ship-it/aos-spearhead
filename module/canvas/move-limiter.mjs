@@ -537,6 +537,10 @@ export class TokenMoveLimiter {
   static _altDown = false;
   static _lastToastAt = 0;
 
+  /** Fallback batch drag IDs for FVTT v14 preUpdateToken calls */
+  static _batchMovingIds = null;
+  static _batchMovingIdsAt = 0;
+
   static isEnforced() {
     if (TokenMoveLimiter.clientOverride !== null) {
       return Boolean(TokenMoveLimiter.clientOverride);
@@ -711,11 +715,16 @@ export class TokenMoveLimiter {
         !TokenMoveLimiter.isAltBypass();
 
       if (shouldCollide && tokenDoc.parent?.tokens) {
+        const batchIdsValid =
+          TokenMoveLimiter._batchMovingIds instanceof Set &&
+          Date.now() - TokenMoveLimiter._batchMovingIdsAt < 2000;
         const movingIds = options?.aosMovingIds instanceof Set
           ? options.aosMovingIds
-          : TokenMoveLimiter.activeDrags.size > 1
-            ? new Set(TokenMoveLimiter.activeDrags.keys())
-            : null;
+          : batchIdsValid
+            ? TokenMoveLimiter._batchMovingIds
+            : TokenMoveLimiter.activeDrags.size > 1
+              ? new Set(TokenMoveLimiter.activeDrags.keys())
+              : null;
         const otherDocs = Array.from(tokenDoc.parent.tokens.values()).filter(
           (doc) => !movingIds || doc.id === tokenDoc.id || !movingIds.has(doc.id)
         );
@@ -1165,12 +1174,14 @@ export class TokenMoveLimiter {
       const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
         (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
       );
+      const rayTargetX = isClamped ? limitX : clampedX;
+      const rayTargetY = isClamped ? limitY : clampedY;
       const rayHit = findRayFirstCollision({
         movingDoc: token.document,
         anchorX,
         anchorY,
-        targetX: limitX,
-        targetY: limitY,
+        targetX: rayTargetX,
+        targetY: rayTargetY,
         otherDocs,
         ppi
       });
@@ -1338,7 +1349,7 @@ export class TokenMoveLimiter {
         badgeStr = `🔓 自由擺放 ${rawTotalInches.toFixed(2)}" (移動參考 ${allowance.baseMove}")`;
         labelText.style.fill = "#bbf7d0";
       } else if (ghostBlocked) {
-        badgeStr = `🧱 碰撞阻擋 ${ghostDistInches.toFixed(2)}" (原極限 ${maxInches.toFixed(1)}") ｜ 目前 ${totalMovedInches.toFixed(2)}"`;
+        badgeStr = `🧱 碰撞阻擋 · 最多可移 ${ghostDistInches.toFixed(2)}" (原極限 ${maxInches.toFixed(1)}")`;
         labelText.style.fill = "#fecaca";
       } else {
         badgeStr = `🔒 已達極限 ${maxInches.toFixed(2)}" (${allowance.label})`;
@@ -1577,8 +1588,16 @@ export function createAosTokenClass(BaseTokenClass) {
         if (!Array.isArray(updates)) return result;
 
         // Tag batch drags so preUpdateToken won't falsely collide moving squadmates against stale old positions
-        if (updates.length > 1 && updateOptions && typeof updateOptions === "object") {
-          updateOptions.aosMovingIds = new Set(updates.map((u) => u._id).filter(Boolean));
+        if (updates.length > 1) {
+          const idSet = new Set(updates.map((u) => u._id).filter(Boolean));
+          TokenMoveLimiter._batchMovingIds = idSet;
+          TokenMoveLimiter._batchMovingIdsAt = Date.now();
+          if (updateOptions && typeof updateOptions === "object") {
+            updateOptions.aosMovingIds = idSet;
+          }
+        } else {
+          TokenMoveLimiter._batchMovingIds = null;
+          TokenMoveLimiter._batchMovingIdsAt = 0;
         }
 
         const bypass = !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass(event);
