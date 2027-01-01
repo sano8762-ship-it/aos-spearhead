@@ -1788,14 +1788,17 @@
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  gap: 5px 8px;
   padding: 5px 10px;
+  max-width: 100%;
+  box-sizing: border-box;
   background: rgba(24, 20, 16, 0.94);
   border: 1.5px solid #c69a39;
   border-radius: 10px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   color: #f8f1df;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   backdrop-filter: blur(4px);
 }
 
@@ -1809,8 +1812,11 @@
 .aos-hud-actions {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 4px;
-  flex-shrink: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
 }
 
 .aos-hud-table {
