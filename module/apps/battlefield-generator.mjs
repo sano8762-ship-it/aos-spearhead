@@ -446,7 +446,7 @@ export class BattlefieldGenerator {
       ownership: { default: observerLevel },
       width: widthPx,
       height: heightPx,
-      padding: 0.05,
+      padding: 0,
       backgroundColor: boardSpec.bgColor,
       background: {
         src: mapPath

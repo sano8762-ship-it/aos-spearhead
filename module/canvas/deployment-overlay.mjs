@@ -6,10 +6,12 @@ const OVERLAY_NAME = "aos-spearhead-deployment-overlay";
 
 /**
  * Pure geometry helper returning normalized polygons (in inches, 30" × 22.4")
- * for Defender Territory, Attacker Territory, and the 6" No-Man's-Land buffer.
+ * for Defender Territory, Attacker Territory, and the 12" (6" per side) neutral buffer.
+ * Official Spearhead rule: "Each unit must be set up wholly within friendly territory
+ * and more than 6\" from enemy territory."
  */
-export function computeDeploymentZones(mode = "horizontal", widthIn = SPEARHEAD_BOARD.widthInches, heightIn = SPEARHEAD_BOARD.heightInches, bufferIn = 6) {
-  const half = bufferIn / 2; // 3" each side of center line
+export function computeDeploymentZones(mode = "horizontal", widthIn = SPEARHEAD_BOARD.widthInches, heightIn = SPEARHEAD_BOARD.heightInches, bufferIn = 12) {
+  const half = bufferIn / 2; // 6" each side of center line (12" total gap)
 
   if (mode === "diagonal") {
     // Diagonal line from bottom-left (0, H) to top-right (W, 0)
@@ -60,7 +62,7 @@ export function computeDeploymentZones(mode = "horizontal", widthIn = SPEARHEAD_
     };
   }
 
-  // Horizontal (對邊部署): Top = Defender, Bottom = Attacker, Middle = 6" buffer
+  // Horizontal (對邊部署): Top = Defender, Bottom = Attacker, Middle = 12" buffer (6" each side)
   const midY = heightIn / 2;
   const defBottom = Math.max(0, midY - half);
   const atkTop = Math.min(heightIn, midY + half);
@@ -133,8 +135,11 @@ export class DeploymentOverlay {
 
       const scene = c.scene;
       const ppi = Number(scene.grid?.size || SPEARHEAD_BOARD.pixelsPerInch);
-      const widthPx = Number(scene.width || SPEARHEAD_BOARD.widthInches * ppi);
-      const heightPx = Number(scene.height || SPEARHEAD_BOARD.heightInches * ppi);
+      const sr = c.dimensions?.sceneRect;
+      const originX = Number.isFinite(sr?.x) ? sr.x : Number(c.dimensions?.sceneX || 0);
+      const originY = Number.isFinite(sr?.y) ? sr.y : Number(c.dimensions?.sceneY || 0);
+      const widthPx = Number.isFinite(sr?.width) ? sr.width : Number(scene.width || SPEARHEAD_BOARD.widthInches * ppi);
+      const heightPx = Number.isFinite(sr?.height) ? sr.height : Number(scene.height || SPEARHEAD_BOARD.heightInches * ppi);
       const widthIn = widthPx / ppi;
       const heightIn = heightPx / ppi;
 
@@ -149,12 +154,14 @@ export class DeploymentOverlay {
       const tid = TableManager.getUserTableId();
       const state = BattleTrackerApp.getState(tid);
       const mode = state?.deployment === "diagonal" ? "diagonal" : "horizontal";
-      const zones = computeDeploymentZones(mode, widthIn, heightIn, 6);
+      const zones = computeDeploymentZones(mode, widthIn, heightIn, 12);
 
       const container = new PIXI.Container();
       container.name = OVERLAY_NAME;
       container.eventMode = "none";
       container.zIndex = 5;
+      // Anchor overlay to the exact playable battlemat rectangle (fixes padding drift!)
+      container.position.set(originX, originY);
 
       const gfx = new PIXI.Graphics();
       const drawPoly = (pts, fillColor, fillAlpha, lineColor, lineAlpha = 0.92) => {
@@ -173,7 +180,7 @@ export class DeploymentOverlay {
       drawPoly(zones.defender, 0xdc2626, 0.16, 0xf87171, 0.92);
       drawPoly(zones.attacker, 0x2563eb, 0.16, 0x60a5fa, 0.92);
 
-      // Subtle dashed center line (6" neutral buffer midpoint)
+      // Subtle dashed center line (12" neutral buffer midpoint: 6" per side)
       const p0 = zones.centerLine[0];
       const p1 = zones.centerLine[1];
       const dx = (p1.x - p0.x) * ppi;
@@ -222,7 +229,7 @@ export class DeploymentOverlay {
       atkText.position.set(zones.attackerLabelPos.x * ppi, zones.attackerLabelPos.y * ppi);
       container.addChild(atkText);
 
-      const bufText = new PIXI.Text("6\" 中立緩衝帶（不可部署）", labelStyle("#fef08a", 34));
+      const bufText = new PIXI.Text("中立緩衝帶（距中線單邊 6\"／總寬 12\" 不可部署）", labelStyle("#fef08a", 34));
       bufText.anchor.set(0.5);
       bufText.alpha = 0.88;
       bufText.position.set(((p0.x + p1.x) / 2) * ppi, ((p0.y + p1.y) / 2) * ppi);

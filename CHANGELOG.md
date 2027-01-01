@@ -2,6 +2,11 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.4] - 2027-01-01
+- **Fixed deployment overlay misalignment**: Anchored `DeploymentOverlay` to `canvas.dimensions.sceneRect` (`x, y, width, height`) instead of `(0, 0)` so deployment boxes align 1:1 with the battlemat regardless of scene padding.
+- **Fixed Spearhead neutral buffer width**: Updated `computeDeploymentZones` default `bufferIn` from `6"` (`3"` per side) to **`12"` (`6"` per side of the center line)** matching the official Spearhead rule (*wholly within friendly territory and more than 6" from enemy territory*). Label updated to `中立緩衝帶（距中線單邊 6"／總寬 12" 不可部署）`.
+- Set `padding: 0` on newly generated Spearhead scenes in `BattlefieldGenerator` so objectives, terrain, battlemat, and overlay all share the exact `(0, 0)` origin.
+
 ## [1.9.3] - 2027-01-01
 - Clicking a unit/objective/terrain portrait now opens a large image preview (`ImagePopout` with `DialogV2` lightbox fallback, shareable with players) instead of immediately opening the file picker.
 - Added a dedicated camera icon button on editable portraits to change images, plus a zoom badge and hover glow.
