@@ -2,6 +2,21 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.15] - 2027-01-01
+- **Physical Spearhead Objective Layouts & 6" Printed Circles** (`module/apps/battlefield-generator.mjs`, `module/data/actor-models.mjs`, `module/canvas/auras.mjs`):
+  - Replaced rectangular grid objectives with realm-aware `getObjectivesLayoutForRealm(realm)`:
+    - **Aqshy (Red)**: center `(15.0", 11.2")` + corners `(3.5", 3.5")`, `(25.25", 3.5")`, `(4.75", 18.9")`, `(26.5", 18.9")`.
+    - **Ghyran (Green)**: center `(15.0", 11.2")` + `(7.5", 3.5")`, `(22.5", 18.9")`, and short-edge midline `(0.8", 11.2")`, `(29.2", 11.2")`.
+  - Changed objective defaults from full-scale `40mm + 3"` (`7.57"` diameter) to exact Spearhead printed **`6.0"` diameter (`3.0"` radius)** circles (`baseMm: 152.4, contestRangeInches: 0`). Fixed `auras.mjs` `|| 3` fallback to `?? 0` so `contestRangeInches = 0` renders accurately.
+- **Physical Terrain Proportions & City of Ash Exception**:
+  - Updated default terrain tokens from `4.0" × 4.0"` square to physical **Skaventide / Fire & Jade** proportions: Large L-wall **`6.1" × 1.6"`**, Small wall **`3.1" × 1.25"`**.
+  - Disabled `obscuring` on `city_of_ash` battlepack terrain (`Cover + Unstable` only, per official City of Ash rules).
+- **December 2026 `Obscuring` Errata & Full Rules Audit** (`templates/actor/actor-sheet.hbs`, `module/utils/keyword-tooltips.mjs`, `module/apps/rules-journal.mjs`):
+  - Unified `Obscuring` wording across terrain sheet, keyword tooltip, and Rules Journal to the official December 2026 update: non-`FLY` units behind or wholly on this terrain cannot be targeted by shooting attacks from enemies outside their combat range (`3"`).
+  - Updated `Cover` wording to `charged this turn` (`本回合有衝鋒`).
+  - Removed leftover full-scale `40mm + 3"` objective wording and `全力攻擊` reference from Rules Journal & Objective sheet.
+  - Audited all 48 forces / 191 units in `aos-spearhead-pack` (`0` structural issues, `0` full-scale `All-out Attack/Defence`, `Unbind/Miscast`, `Covering Fire`, `Power Through`, or points-cost leftovers).
+
 ## [1.9.14] - 2027-01-01
 - Fixed dark-on-dark label and hint contrast inside FVTT v14 `DialogV2` modals (`styles/aos-spearhead.css`): labels render warm ivory (`#f3e8d2`), hints render `#d8cbb2`, and `<strong>` highlights render `#f6d57a`.
 - Added **dice-rolled battlefield selection** (`module/apps/battlefield-generator.mjs`, `module/apps/battle-tracker.mjs`):

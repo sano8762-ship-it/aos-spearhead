@@ -6,15 +6,35 @@ import { show3DDice } from "../utils/integrations.mjs";
 const { DialogV2 } = foundry.applications.api;
 
 /**
- * Official 5-Objective layout coordinates in inches on a 30" × 22.4" Spearhead Realm Battlefield.
+ * Official 5-Objective printed layout coordinates (inches) on 30" × 22.4" Spearhead Realm Battlefields.
+ * Each objective in Spearhead is a printed 6" diameter circle (3" radius) — NOT 40mm + 3".
+ * Source: physical Fire & Jade board measurements & Wahapedia deployment maps.
  */
-export const SPEARHEAD_OBJECTIVES_LAYOUT = [
-  { num: 1, defaultName: "目標點 #1 (西北祭壇 A)", xIn: 7.5, yIn: 5.6 },
-  { num: 2, defaultName: "目標點 #2 (東北祭壇 B)", xIn: 22.5, yIn: 5.6 },
-  { num: 3, defaultName: "目標點 #3 (中樞祭壇 C)", xIn: 15.0, yIn: 11.2 },
-  { num: 4, defaultName: "目標點 #4 (西南祭壇 D)", xIn: 7.5, yIn: 16.8 },
-  { num: 5, defaultName: "目標點 #5 (東南祭壇 E)", xIn: 22.5, yIn: 16.8 }
-];
+export const SPEARHEAD_OBJECTIVE_DIAMETER_INCHES = 6.0;
+
+export function getObjectivesLayoutForRealm(realm = "aqshy") {
+  const r = String(realm || "aqshy").toLowerCase();
+  if (r === "ghyran" || r === "dolorum") {
+    // Ghyran (Green side): Center + (7.5", 3.5") + (22.5", 18.9") + both short edges midline (~2cm = 0.8" in)
+    return [
+      { num: 1, defaultName: "目標點 #1 (火龍祭壇 Vulcatrix)", xIn: 7.5, yIn: 3.5 },
+      { num: 2, defaultName: "目標點 #2 (骷髏祭壇 Behemat)", xIn: 0.8, yIn: 11.2 },
+      { num: 3, defaultName: "目標點 #3 (中樞巨龍 Dracothion)", xIn: 15.0, yIn: 11.2 },
+      { num: 4, defaultName: "目標點 #4 (鳳凰祭壇 Ignax)", xIn: 29.2, yIn: 11.2 },
+      { num: 5, defaultName: "目標點 #5 (大蛇祭壇 Nagendra)", xIn: 22.5, yIn: 18.9 }
+    ];
+  }
+  // Aqshy (Red side): Center + corners (3.5" from long edges; 3.5" / 4.75" from short edges)
+  return [
+    { num: 1, defaultName: "目標點 #1 (火龍祭壇 Vulcatrix)", xIn: 3.5, yIn: 3.5 },
+    { num: 2, defaultName: "目標點 #2 (骷髏祭壇 Behemat)", xIn: 25.25, yIn: 3.5 },
+    { num: 3, defaultName: "目標點 #3 (中樞巨龍 Dracothion)", xIn: 15.0, yIn: 11.2 },
+    { num: 4, defaultName: "目標點 #4 (鳳凰祭壇 Ignax)", xIn: 4.75, yIn: 18.9 },
+    { num: 5, defaultName: "目標點 #5 (大蛇祭壇 Nagendra)", xIn: 26.5, yIn: 18.9 }
+  ];
+}
+
+export const SPEARHEAD_OBJECTIVES_LAYOUT = getObjectivesLayoutForRealm("aqshy");
 
 /**
  * Swappable 30" × 22.4" Battlefield Board / Battlemat Presets (100% original copyright-clean WebP textures).
@@ -392,15 +412,17 @@ export class BattlefieldGenerator {
       });
     }
 
-    const objDiameterIn = Number((SPEARHEAD_BOARD.objectiveBaseMm / MM_PER_INCH).toFixed(3));
+    const objDiameterIn = SPEARHEAD_OBJECTIVE_DIAMETER_INCHES; // Exact 6.0" printed Spearhead objective circle (3" radius)
     const objRadiusPx = (objDiameterIn * ppi) / 2;
     const objectiveTexture = `systems/${SYSTEM_ID}/assets/icons/objective-marker.webp`;
     const terrainLargeTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-large.webp`;
     const terrainSmallTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-small.webp`;
     const terrainCryptTexture = `systems/${SYSTEM_ID}/assets/terrain/terrain-crypt.webp`;
+    const activeObjectivesLayout = getObjectivesLayoutForRealm(mapVisualRealm);
+    const hasObscuringTerrain = battlepackId !== "city_of_ash" && bp.id !== "city_of_ash";
 
     const objectiveTokensData = [];
-    for (const spec of SPEARHEAD_OBJECTIVES_LAYOUT) {
+    for (const spec of activeObjectivesLayout) {
       const objName = bp.objectiveNames?.[spec.num] || spec.defaultName;
       let objActor = game.actors.find(
         (a) => a.type === "objective" && a.system.objectiveNumber === spec.num
@@ -418,8 +440,8 @@ export class BattlefieldGenerator {
             objectiveNumber: spec.num,
             realm: mapVisualRealm,
             controlledBy: "none",
-            baseMm: 40,
-            contestRangeInches: 3
+            baseMm: 152.4,
+            contestRangeInches: 0
           }
         });
       }
@@ -440,10 +462,10 @@ export class BattlefieldGenerator {
 
     if (spawnTerrain) {
       const terrainSpecs = [
-        { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 4.0, h: 4.0, xIn: 3.4, yIn: 5.4, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.2, h: 1.5, xIn: 26.6, yIn: 5.6, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
-        { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 4.0, h: 4.0, xIn: 26.6, yIn: 17.0, cover: true, obscuring: true, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.2, h: 1.5, xIn: 3.4, yIn: 16.8, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
+        { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.1, h: 1.6, xIn: 11.2, yIn: 6.0, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.1, h: 1.25, xIn: 19.6, yIn: 6.2, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+        { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.1, h: 1.6, xIn: 18.8, yIn: 16.4, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.1, h: 1.25, xIn: 10.4, yIn: 16.2, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
       ];
 
       if (realm === "ossia") {

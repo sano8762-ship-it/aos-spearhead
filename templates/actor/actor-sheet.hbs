@@ -616,7 +616,7 @@
         </div>
         <div style="flex:1;">
           <input class="aos-unit-name" type="text" name="name" value="{{actor.name}}" />
-          <p class="aos-rule-hint">先鋒軍標準 40mm 目標點（中心直徑 {{system.baseInches}}" + 外擴 {{system.contestRangeInches}}" 爭奪光環 = 總直徑 {{system.totalDiameterInches}}"）</p>
+          <p class="aos-rule-hint">先鋒軍標準印刷目標點圓盤（直徑 {{system.baseInches}}"／半徑 3" 整圓即為爭奪範圍，總直徑 {{system.totalDiameterInches}}"）</p>
         </div>
       </header>
 
@@ -697,9 +697,9 @@
       </div>
 
       <div class="aos-checkbox-grid" style="margin-top:12px;">
-        <label><input type="checkbox" name="system.cover" {{checked system.cover}} /> <strong>掩體 Cover：</strong>位於後方或完全其上的目標被攻擊時命中 -1（衝鋒或 FLY 除外）</label>
-        <label><input type="checkbox" name="system.obscuring" {{checked system.obscuring}} /> <strong>遮蔽 Obscuring：</strong>非 MONSTER／WAR MACHINE／FLY 單位完全位於此地形 1" 內時，僅 3" 內敵軍可見且其遠程射程減半（無條件捨去）</label>
-        <label><input type="checkbox" name="system.unstable" {{checked system.unstable}} /> <strong>不穩 Unstable：</strong>可跨越但不可在高於 1" 的部位結束任何移動</label>
+        <label><input type="checkbox" name="system.cover" {{checked system.cover}} /> <strong>掩體 Cover：</strong>位於後方或完全其上的目標被攻擊時命中 -1（本回合有衝鋒或 FLY 除外）</label>
+        <label><input type="checkbox" name="system.obscuring" {{checked system.obscuring}} /> <strong>遮蔽 Obscuring：</strong>無 FLY 單位位於此地形後方或完全其上時，無法被不在其近戰範圍（3"）內的敵軍選為射擊目標</label>
+        <label><input type="checkbox" name="system.unstable" {{checked system.unstable}} /> <strong>不穩 Unstable：</strong>可跨越但不可部署於或在高於 1" 的部位結束任何移動</label>
       </div>
 
       <div style="margin-top:14px;">

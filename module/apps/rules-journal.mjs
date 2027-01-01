@@ -45,7 +45,7 @@ export function buildCoreRulebookPages() {
         <h2>一、開局準備三步驟（左側 Token 工具列）</h2>
         <ol>
           <li><strong>📦 資料包與軍團匯入管理器</strong>：點擊開啟可載入您的自用擴充模組或本機 <code>.json</code> 合集包，勾選雙方先鋒軍編制即可一鍵匯入單位、武器與技能（多桌同開時亦可選擇掛上 <code>[第 X 桌]</code> 資料夾前綴區分）。</li>
-          <li><strong>🗺️ 一鍵建立 30"×22.4" 標準戰場</strong>：由防守方選擇戰場環境面與部署地圖（水平／對角線），可直接指定綁定至對應對戰桌次（或自動新建一桌並綁定），系統會自動鋪設無網格場景、5 座 40mm 目標點（含 3" 爭奪虛線光環）與 4 塊大型／小型地形。</li>
+          <li><strong>🗺️ 一鍵建立 30"×22.4" 標準戰場</strong>：可擲骰隨機或由防守方選擇戰場環境面與部署地圖（水平／對角線），可直接指定綁定至對應對戰桌次（或自動新建一桌並綁定），系統會自動鋪設無網格場景、依界域面（Aqshy / Ghyran）擺放 5 座<strong>直徑 6"（半徑 3"）印刷目標點圓盤</strong>與 4 塊大型（6.1"×1.6"）／小型（3.1"×1.25"）地形。</li>
           <li><strong>♜ 先鋒軍戰局追蹤面板 &amp; 🪑 分桌對戰大廳</strong>：每張桌次皆擁有獨立的 4 戰鬥輪次、VP 比分、7 大階段與雙用途手牌追蹤狀態，互不干擾。</li>
         </ol>
 
@@ -275,7 +275,7 @@ export function buildCoreRulebookPages() {
               <td>
                 <ol>
                   <li>先結算所有「回合結束（暗紫）」技能。</li>
-                  <li><strong>判定目標點與地形控制權</strong>：模型底盤壓在 40mm 目標點圓盤（或外擴 3" 爭奪圈）上即為爭奪該目標點；加總雙方爭奪模型的控制分（Control Score），較高者奪得控制權。<strong>黏著控制 (Sticky Objectives)</strong>：控制目標點後即使單位離開，控制權仍持續保留，直到對手在某回合結束時以更高控制分奪走（或被特定轉折卡取消）！</li>
+                  <li><strong>判定目標點與地形控制權</strong>：在先鋒模式中，目標點為直接印在戰場板上的<strong>直徑 6"（半徑 3"）圓盤</strong>（而非大桌的 40mm + 外擴 3"），模型底盤只要接觸到圓盤即視為爭奪該目標點；加總雙方爭奪模型的控制分（Control Score），較高者奪得控制權。<strong>黏著控制 (Sticky Objectives)</strong>：控制目標點後即使單位離開，控制權仍持續保留，直到對手在某回合結束時以更高控制分奪走（或被特定轉折卡取消）！</li>
                   <li><strong>計算本回合勝利點數 (VP)</strong>：
                     <ul>
                       <li>控制<strong>至少 1 個</strong>目標點：<strong>+1 VP</strong></li>
@@ -321,7 +321,7 @@ export function buildCoreRulebookPages() {
             <tr><td><strong>暴擊(致命傷) Crit (Mortal)</strong></td><td>未修正命中擲出 <code>6</code> 時，直接對目標造成等同於該武器<strong>傷害屬性（Damage）數量的致命傷</strong>，該發攻擊序列就此結束（<strong>無視一般豁免與穿甲</strong>，但仍可擲守護 Ward）！</td></tr>
             <tr><td><strong>衝鋒(+1傷害) Charge (+1 Damage)</strong></td><td>若攻擊單位在本回合<strong>已成功衝鋒</strong>，該武器的傷害屬性 <strong>+1</strong>。</td></tr>
             <tr><td><strong>反制-X (+1穿甲) Anti-X (+1 Rend)</strong></td><td>攻擊具備指定關鍵字 <code>X</code> 的目標（或 <code>Anti-charge</code> 針對本回合已衝鋒的目標）時，該武器穿甲屬性 <strong>+1</strong>。</td></tr>
-            <tr><td><strong>夥伴武器 Companion</strong></td><td>坐騎或隨從的攻擊：除非技能特別指明影響夥伴武器，否則<strong>不受任何友方正面增益影響</strong>（如全力攻擊 +1 Hit、額外攻擊次數等皆無效；但負面減益如掩體 -1 Hit 仍會套用）。</td></tr>
+            <tr><td><strong>夥伴武器 Companion</strong></td><td>坐騎或隨從的攻擊：除非技能特別指明影響夥伴武器，否則<strong>不受任何友方正面增益影響</strong>（如命中 +1 增益、額外攻擊次數等皆無效；但負面減益如掩體 -1 Hit 仍會套用）。</td></tr>
             <tr><td><strong>近戰射擊 Shoot in Combat</strong></td><td>即使本單位處於敵軍 3" 近戰範圍內，仍可在射擊階段使用此遠程武器射擊（但只能以與自己處於近戰的敵軍為目標）。</td></tr>
           </tbody>
         </table>
@@ -336,11 +336,11 @@ export function buildCoreRulebookPages() {
                 <li>任何移動結束時都必須維持凝聚力；若因移除傷亡導致凝聚力斷裂，回合結束／結算完後須連續移除模型直到重新符合凝聚力。</li>
               </ul>
             </li>
-            <li><strong>大型地形（具 Cover、Obscuring、Unstable）與小型地形（具 Cover、Unstable）</strong>：
+            <li><strong>大型地形（Fire &amp; Jade／Sand &amp; Bone 具 Cover、Obscuring、Unstable；City of Ash 僅具 Cover、Unstable）與小型地形（具 Cover、Unstable）</strong>：
               <ul>
                 <li><strong>何謂位於地形後方 (Behind Terrain)</strong>：若從攻擊模型底盤最近點畫直線至目標單位某模型底盤最近點，無法在不越過該地形的情況下連成直線，目標即視為位於該地形後方。</li>
-                <li><strong>掩體 (Cover)</strong>：完全位於地形上或位於地形後方的單位被攻擊時，攻擊方<strong>命中擲骰 -1</strong>（若目標本回合<strong>已衝鋒</strong>或具備 <strong><code>FLY</code></strong> 關鍵字則無掩體加成）。</li>
-                <li><strong>遮蔽 (Obscuring)</strong>：完全位於此地形上或位於此地形後方的單位<strong>無法被選為射擊攻擊的目標</strong>（具 <code>FLY</code>、<code>MONSTER</code> 或 <code>WAR MACHINE</code> 者除外）。</li>
+                <li><strong>掩體 (Cover)</strong>：完全位於地形上或位於地形後方的單位被攻擊時，攻擊方<strong>命中擲骰 -1</strong>（若目標<strong>本回合已衝鋒</strong>或具備 <strong><code>FLY</code></strong> 關鍵字則無掩體加成）。</li>
+                <li><strong>遮蔽 (Obscuring，December 2026 勘誤)</strong>：無 <code>FLY</code> 的單位若位於此地形後方或完全位於此地形上，<strong>無法被不在其近戰範圍（<code>3"</code>）內的敵軍選為射擊攻擊目標</strong>。</li>
                 <li><strong>不穩 (Unstable)</strong>：模型移動時可跨越，但<strong>不可部署於高於 1" 的地形部位上，也不可在其上結束任何移動</strong>。</li>
               </ul>
             </li>

@@ -122,7 +122,7 @@ export class UnitDataModel extends foundry.abstract.TypeDataModel {
 }
 
 /**
- * DataModel for a Spearhead 40mm Objective Marker with 3" contest ring.
+ * DataModel for a Spearhead 6" diameter (3" radius) printed Objective Circle.
  */
 export class ObjectiveDataModel extends foundry.abstract.TypeDataModel {
   static defineSchema() {
@@ -134,8 +134,8 @@ export class ObjectiveDataModel extends foundry.abstract.TypeDataModel {
         choices: ["none", "attacker", "defender"]
       }),
       stickyControl: new BooleanField({ initial: true }),
-      baseMm: new NumberField({ required: true, initial: 40, min: 25 }),
-      contestRangeInches: new NumberField({ required: true, initial: 3, min: 1 }),
+      baseMm: new NumberField({ required: true, initial: 152.4, min: 25 }),
+      contestRangeInches: new NumberField({ required: true, initial: 0, min: 0 }),
       notes: new HTMLField({ initial: "" })
     };
   }

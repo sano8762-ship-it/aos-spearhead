@@ -21,7 +21,7 @@ function drawEllipseRing(g, cx, cy, rx, ry, { strokeWidth = 2, strokeColor = 0xf
 
 /**
  * Render physical miniature base rims, 3" Combat Range auras, 0.5" Coherency rings,
- * and 40mm + 3" Objective Contest zones directly onto Foundry VTT v14 Canvas Tokens!
+ * and Spearhead 6" printed Objective circles directly onto Foundry VTT v14 Canvas Tokens!
  */
 export class TokenAuras {
   static globalShowCombatRange = false;
@@ -136,24 +136,28 @@ export class TokenAuras {
       const ctrl = actor.system.controlledBy || "none";
       const zoneColor =
         ctrl === "attacker" ? 0x3b82f6 : ctrl === "defender" ? 0xef4444 : 0xd4af37;
-      const contestPx = (actor.system.contestRangeInches || 3) * ppi;
+      const extraRange = Number(actor.system.contestRangeInches ?? 0);
+      const contestPx = Math.max(0, extraRange) * ppi;
 
-      // Outer 3" Objective Contest Zone (from 40mm base edge) — kept subtle so terrain placement reads clearly
-      drawEllipseRing(g, 0, 0, rx + contestPx, ry + contestPx, {
-        strokeWidth: 1.5,
-        strokeColor: zoneColor,
-        strokeAlpha: 0.38,
-        fillColor: zoneColor,
-        fillAlpha: 0.04
-      });
+      // In Spearhead, the printed 6" circle IS the entire contest zone (contestRangeInches = 0).
+      // Only draw an outer ring if contestRangeInches > 0 (custom/legacy objective).
+      if (contestPx > 0) {
+        drawEllipseRing(g, 0, 0, rx + contestPx, ry + contestPx, {
+          strokeWidth: 1.5,
+          strokeColor: zoneColor,
+          strokeAlpha: 0.38,
+          fillColor: zoneColor,
+          fillAlpha: 0.04
+        });
+      }
 
-      // Inner 40mm Objective Medallion
+      // Objective Circle Ring (exact 6" diameter / 3" radius in Spearhead)
       drawEllipseRing(g, 0, 0, rx, ry, {
-        strokeWidth: 3,
+        strokeWidth: 2.5,
         strokeColor: 0xffd700,
-        strokeAlpha: 1,
+        strokeAlpha: 0.9,
         fillColor: zoneColor,
-        fillAlpha: 0.45
+        fillAlpha: 0.14
       });
     } else if (actor.type === "terrain") {
       // Subtle terrain bounding box outline so L-shaped transparent cutouts stay crisp
