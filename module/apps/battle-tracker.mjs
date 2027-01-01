@@ -1200,49 +1200,56 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         return `<option value="${foundry.utils.escapeHTML(b.id)}" ${sel}>${foundry.utils.escapeHTML(b.label)}</option>`;
       }).join("");
 
+      const slotAName = (tbl?.attackerUserId && globalThis.game?.users?.get?.(tbl.attackerUserId)?.name) || state.sides.attacker.label || "玩家 A";
+      const slotBName = (tbl?.defenderUserId && globalThis.game?.users?.get?.(tbl.defenderUserId)?.name) || state.sides.defender.label || "玩家 B";
+      const winnerName = winnerSide === "attacker" ? slotAName : slotBName;
+      const loserName = winnerSide === "attacker" ? slotBName : slotAName;
+      const winVal = winnerSide === "attacker" ? atkTotal : defTotal;
+      const loseVal = winnerSide === "attacker" ? defTotal : atkTotal;
+
       const curDeploy = state.deployment === "diagonal" ? "diagonal" : "horizontal";
       const result = await DialogV2.wait({
         window: {
-          title: `開局設定：先後攻 ＆ 後攻選場地 — ${state.sides[winnerSide].label} 獲勝`,
+          title: `開局選擇：由贏家【${winnerName}】決定攻守與先後攻`,
           icon: "fa-solid fa-dice"
         },
-        position: { width: 520 },
+        position: { width: 540 },
         content: `
           <div class="aos-form-grid">
             <p class="aos-rule-hint" style="margin:0 0 6px;">
-              🎲 拼點結果：<strong>${foundry.utils.escapeHTML(state.sides.attacker.label)} ${atkTotal} 點</strong> vs <strong>${foundry.utils.escapeHTML(state.sides.defender.label)} ${defTotal} 點</strong> → 贏家 <strong>【${foundry.utils.escapeHTML(state.sides[winnerSide].label)}】</strong>。
+              🎲 拼點結果：<strong>${foundry.utils.escapeHTML(slotAName)} ${atkTotal} 點</strong> vs <strong>${foundry.utils.escapeHTML(slotBName)} ${defTotal} 點</strong> → 由贏家 <strong>【${foundry.utils.escapeHTML(winnerName)}】（${winVal} 點 &gt; ${loseVal} 點）</strong> 決定攻守位置與先後手！
             </p>
             <div class="form-group">
-              <label>① 角色分配（誰先攻＝進攻方／誰後攻＝防守方）</label>
-              <select name="swapSides">
-                <option value="keep" selected>維持現狀：${foundry.utils.escapeHTML(state.sides.attacker.label)} 為進攻方（先攻）／${foundry.utils.escapeHTML(state.sides.defender.label)} 為防守方（後攻）</option>
-                <option value="swap">互換攻守：${foundry.utils.escapeHTML(state.sides.defender.label)} 改當進攻方（先攻）／${foundry.utils.escapeHTML(state.sides.attacker.label)} 改當防守方（後攻）</option>
+              <label>① 贏家【${foundry.utils.escapeHTML(winnerName)}】決定要當進攻方或防守方</label>
+              <select name="winnerRole">
+                <option value="attacker" selected>${foundry.utils.escapeHTML(winnerName)} 當【進攻方 Attacker】／${foundry.utils.escapeHTML(loserName)} 當【防守方 Defender】</option>
+                <option value="defender">${foundry.utils.escapeHTML(winnerName)} 當【防守方 Defender】／${foundry.utils.escapeHTML(loserName)} 當【進攻方 Attacker】</option>
               </select>
             </div>
             <div class="form-group">
-              <label>② 後攻方（防守方）選擇場地界域面 Realm Side</label>
+              <label>② 防守方選擇場地界域面 Realm Side</label>
               <select name="realm">
                 ${realmOptionsHtml}
               </select>
             </div>
             <div class="form-group">
-              <label>③ 後攻方（防守方）選擇戰場底板風格 Battlemat Board</label>
+              <label>③ 防守方選擇戰場底板風格 Battlemat Board</label>
               <select name="boardId">
                 ${boardOptionsHtml}
               </select>
             </div>
             <div class="form-group">
-              <label>④ 後攻方（防守方）選擇部署方式 Deployment（確認後立即顯示可部署區域）</label>
+              <label>④ 防守方選擇部署方式 Deployment（確認後立即顯示可部署區域）</label>
               <select name="deployment">
                 <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，距中線單邊 6"／總寬 12" 緩衝帶）</option>
                 <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向單邊 6"／總寬 12" 緩衝帶）</option>
               </select>
             </div>
             <div class="form-group">
-              <label>⑤ 先攻方（進攻方）決定第 1 輪誰先手行動</label>
+              <label>⑤ 贏家【${foundry.utils.escapeHTML(winnerName)}】／進攻方決定第 1 輪先後手</label>
               <select name="firstTurnSide">
-                <option value="attacker" selected>進攻方（先攻）先手</option>
-                <option value="defender">防守方（後攻）先手</option>
+                <option value="attacker" selected>進攻方先手（第 1 回合行動）</option>
+                <option value="defender">防守方先手（第 1 回合行動）</option>
               </select>
             </div>
           </div>
@@ -1255,8 +1262,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             default: true,
             callback: (ev, btn) => {
               const f = btn.form.elements;
+              const winnerRole = f.winnerRole.value === "defender" ? "defender" : "attacker";
               return {
-                swapSides: f.swapSides.value === "swap",
+                swapSides: winnerRole !== winnerSide,
                 realm: f.realm.value || state.realm,
                 boardId: f.boardId.value || "ash",
                 deployment: f.deployment.value === "diagonal" ? "diagonal" : "horizontal",

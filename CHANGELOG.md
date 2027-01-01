@@ -2,6 +2,9 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.10] - 2027-01-01
+- Clarified Round 1 Roll-Off setup dialog so the **higher-rolling winner explicitly chooses** whether they want to be **Attacker (進攻方)** or **Defender (防守方)** and who takes **First / Second Turn (先後手)**, displaying actual seated player names and computing `swapSides` automatically.
+
 ## [1.9.9] - 2027-01-01
 - **Neutral Lobby Seating before Roll-Off**: Entering a table no longer forces players to pick Attacker/Defender upfront. Seats now display as neutral `玩家 A` / `玩家 B` (`入座就位`) until both players are seated, then reveal a prominent **`擲骰決定攻守與選場地`** button that triggers the interactive player Priority Roll-Off card (`Polyhedron - 3D Dice` compatible).
 - Once the Round 1 Roll-Off setup dialog is confirmed, `rolesDecided` is set to `true` and seats display `進攻方` / `防守方` (with a `重新擲骰決攻守` button if needed). Resetting a table's seats or battle state resets `rolesDecided` back to `false`.
