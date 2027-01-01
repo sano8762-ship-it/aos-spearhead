@@ -202,10 +202,10 @@ export function getTokenBaseRadiiPx(tokenDoc, ppi) {
   const boxH = (Number(tokenDoc?.height) || 1) * gridSize;
   const actor = tokenDoc?.actor;
 
-  const baseMm = Number(actor?.system?.baseMm ?? 0);
-  const baseLengthMm = Number(actor?.system?.baseLengthMm ?? 0);
-  const rx = baseMm > 0 && ppi > 0 ? (baseMm / 25.4 / 2) * ppi : boxW / 2;
-  const ry = baseLengthMm > 0 && ppi > 0 ? (baseLengthMm / 25.4 / 2) * ppi : rx;
+  const widthMm = Number(actor?.system?.base?.widthMm ?? actor?.system?.baseMm ?? 0);
+  const heightMm = Number(actor?.system?.base?.heightMm ?? actor?.system?.baseLengthMm ?? 0);
+  const rx = widthMm > 0 && ppi > 0 ? (widthMm / 25.4 / 2) * ppi : boxW / 2;
+  const ry = heightMm > 0 && ppi > 0 ? (heightMm / 25.4 / 2) * ppi : rx;
   return { rx, ry, boxW, boxH };
 }
 
