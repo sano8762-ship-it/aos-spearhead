@@ -324,8 +324,20 @@ export class AttackFlow {
           </label>
           <label>
             <input type="checkbox" name="allOutAttack" ${wSys.abilities.companion ? "disabled" : ""} />
-            命中 +1 增益 (如狂怒 / 全力攻擊)${wSys.abilities.companion ? " [夥伴不適用]" : ""}
+            命中 +1 增益（技能／特質）${wSys.abilities.companion ? " [夥伴不適用]" : ""}
           </label>
+          ${
+            [wSys.abilities.critMortal, wSys.abilities.critAutoWound, wSys.abilities.crit2Hits].filter(Boolean).length >= 2
+              ? `<div class="form-group" style="margin-top:4px;">
+                   <label style="font-weight:700;color:#7c2d12;">多重暴擊特效（請手動挑選 1 個生效，不可疊加）：</label>
+                   <select name="critChoice">
+                     ${wSys.abilities.critMortal ? `<option value="mortal">暴擊（致命傷） Crit (Mortals)</option>` : ""}
+                     ${wSys.abilities.critAutoWound ? `<option value="autoWound">暴擊（自動造傷） Crit (Auto-wound)</option>` : ""}
+                     ${wSys.abilities.crit2Hits ? `<option value="twoHits">暴擊（雙重命中） Crit (2 Hits)</option>` : ""}
+                   </select>
+                 </div>`
+              : ""
+          }
           <label>
             <input type="checkbox" name="targetInCover" />
             目標位於掩體 Cover (-1 Hit)${targetFlyOrCharged ? " [目標具 FLY 或已衝鋒，通常無掩體]" : ""}
@@ -391,7 +403,8 @@ export class AttackFlow {
               attackerCharged: Boolean(f.attackerCharged?.checked),
               antiTriggered: Boolean(f.antiTriggered?.checked),
               onlySixesHit: Boolean(f.onlySixesHit?.checked),
-              failOn1To3: Boolean(f.failOn1To3?.checked)
+              failOn1To3: Boolean(f.failOn1To3?.checked),
+              critChoice: f.critChoice?.value || ""
             });
           }
         },
@@ -488,15 +501,30 @@ export class AttackFlow {
     let critMortalHits = 0;
     let critNote = "";
 
-    if (wSys.abilities.critMortal) {
+    const activeCrit =
+      cfg.critChoice === "mortal" && wSys.abilities.critMortal
+        ? "mortal"
+        : cfg.critChoice === "autoWound" && wSys.abilities.critAutoWound
+          ? "autoWound"
+          : cfg.critChoice === "twoHits" && wSys.abilities.crit2Hits
+            ? "twoHits"
+            : wSys.abilities.critMortal
+              ? "mortal"
+              : wSys.abilities.critAutoWound
+                ? "autoWound"
+                : wSys.abilities.crit2Hits
+                  ? "twoHits"
+                  : "";
+
+    if (activeCrit === "mortal") {
       critMortalHits = critCount;
       woundDiceCount = normalHitCount;
       if (critCount > 0) critNote = `暴擊(致命傷) Crit (Mortal)：${critCount} 發直接轉為致命傷！`;
-    } else if (wSys.abilities.critAutoWound) {
+    } else if (activeCrit === "autoWound") {
       autoWounds = critCount;
       woundDiceCount = normalHitCount;
       if (critCount > 0) critNote = `暴擊(自動造傷) Crit (Auto-wound)：${critCount} 發自動造傷！`;
-    } else if (wSys.abilities.crit2Hits) {
+    } else if (activeCrit === "twoHits") {
       woundDiceCount = normalHitCount + critCount * 2;
       if (critCount > 0) critNote = `暴擊(雙重命中) Crit (2 Hits)：${critCount} 顆 6 產生 ${critCount * 2} 次命中！`;
     } else {

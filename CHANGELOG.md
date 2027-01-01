@@ -2,6 +2,15 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.11] - 2027-01-01
+- Applied user rule rulings (#1–#10):
+  - **#2 Manual Crit choice**: When a weapon has 2+ Crit abilities (`Crit (Mortals)` / `Auto-wound` / `2 Hits`), the attack dialog now shows a `critChoice` dropdown so the attacker chooses which 1 effect applies.
+  - **#3 Strict `Anti-Charge (+1 Rend)` wording**: Clarified in tooltip that it only triggers when the *target* charged this turn (countering a charging unit).
+  - **#4 Removed full-scale `全力攻擊` wording**: Changed attack dialog Hit +1 checkbox label to `命中 +1 增益（技能／特質）`.
+  - **#5 Removed `MUSICIAN` and `STANDARD BEARER` tooltips** from `KEYWORD_GLOSSARY`.
+  - **#7 Unified `Obscuring` terrain wording**: Updated Terrain sheet checkbox description to match AoS 4.0 Core Rules (`1"` within, non-`MONSTER`/`WAR MACHINE`/`FLY`, visible only within `3"`, halved ranged range rounding down).
+  - **#10 Re-roll ties on ALL rounds**: Updated `applyRollOffResult`, `runPriorityRollOff` (auto mode), and `runStartOfRoundSequence` to re-roll ties on Round 2+ as well as Round 1.
+
 ## [1.9.10] - 2027-01-01
 - Clarified Round 1 Roll-Off setup dialog so the **higher-rolling winner explicitly chooses** whether they want to be **Attacker (進攻方)** or **Defender (防守方)** and who takes **First / Second Turn (先後手)**, displaying actual seated player names and computing `swapSides` automatically.
 

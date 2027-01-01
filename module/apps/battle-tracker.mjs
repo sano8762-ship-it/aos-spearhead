@@ -643,15 +643,24 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     let tieNote = "";
 
     if (forceRoll) {
+      let rerolls = 0;
       atkRoll = await new foundry.dice.Roll("1d6").evaluate();
       defRoll = await new foundry.dice.Roll("1d6").evaluate();
+      while (atkRoll.total === defRoll.total && rerolls < 20) {
+        rerolls++;
+        atkRoll = await new foundry.dice.Roll("1d6").evaluate();
+        defRoll = await new foundry.dice.Roll("1d6").evaluate();
+      }
       if (atkRoll.total > defRoll.total) {
         winnerSide = "attacker";
       } else if (defRoll.total > atkRoll.total) {
         winnerSide = "defender";
       } else {
         winnerSide = state.firstTurnSide || "attacker";
-        tieNote = `（點數平手，依規則由【${state.sides[winnerSide].label}】保有先手權！）`;
+        tieNote = `（連續平手 20 次，暫由【${state.sides[winnerSide].label}】勝出）`;
+      }
+      if (rerolls > 0 && atkRoll.total !== defRoll.total) {
+        tieNote = `（先前平手已自動重擲 ${rerolls} 次分出勝負）`;
       }
     }
 
@@ -1066,20 +1075,15 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     let defFinal = ro.defender;
 
     if (bothDone) {
-      if (ro.round === 1 && ro.attacker === ro.defender) {
-        // Round 1 tie → clear both so players actually re-roll themselves!
+      if (ro.attacker === ro.defender) {
+        // User ruling (#10): ALL rounds re-roll ties until there is a clear winner!
         ro.tieNotice = `平手！（${ro.attacker} vs ${ro.defender}）請雙方重新點擊「擲 1D6」重骰！`;
         ro.attacker = null;
         ro.defender = null;
         ro.attackerRoller = "";
         ro.defenderRoller = "";
       } else {
-        if (ro.attacker > ro.defender) winnerSide = "attacker";
-        else if (ro.defender > ro.attacker) winnerSide = "defender";
-        else {
-          winnerSide = state.firstTurnSide || "attacker";
-          ro.tieNotice = `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
-        }
+        winnerSide = ro.attacker > ro.defender ? "attacker" : "defender";
         ro.resolved = true;
         ro.winnerSide = winnerSide;
         shouldFinalize = true;
@@ -1131,7 +1135,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     let defRoll = await new foundry.dice.Roll("1d6").evaluate();
     let rerollCount = 0;
 
-    while (state.round === 1 && atkRoll.total === defRoll.total && rerollCount < 10) {
+    while (atkRoll.total === defRoll.total && rerollCount < 20) {
       rerollCount++;
       atkRoll = await new foundry.dice.Roll("1d6").evaluate();
       defRoll = await new foundry.dice.Roll("1d6").evaluate();
@@ -1143,12 +1147,9 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     else if (defRoll.total > atkRoll.total) winnerSide = "defender";
     else {
       winnerSide = state.firstTurnSide || "attacker";
-      tieNote =
-        state.round === 1
-          ? `（連續平手，暫由【${state.sides[winnerSide].label}】勝出）`
-          : `（點數平手，依規則由上一輪先手方【${state.sides[winnerSide].label}】贏得先攻權！）`;
+      tieNote = `（連續平手 20 次，暫由【${state.sides[winnerSide].label}】勝出）`;
     }
-    if (rerollCount > 0 && state.round === 1) {
+    if (rerollCount > 0 && atkRoll.total !== defRoll.total) {
       tieNote = `（先前平手已自動重擲 ${rerollCount} 次分出勝負）`;
     }
 

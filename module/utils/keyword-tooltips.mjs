@@ -49,8 +49,8 @@ export const KEYWORD_GLOSSARY = [
   },
   {
     keys: ["Anti-Charge", "Anti-charge", "反衝鋒"],
-    title: "反衝鋒 Anti-Charge",
-    desc: "本回合曾經執行過衝鋒（Charge）的單位攻擊此單位，或此武器攻擊本回合曾衝鋒之敵軍時，穿甲值 +1。"
+    title: "反衝鋒 Anti-Charge (+1 Rend)",
+    desc: "僅當「目標單位」本回合曾經執行過衝鋒（Charge）時，此武器的穿甲值（Rend）額外 +1（「反衝鋒」指反制衝鋒而來的敵軍，並不是我方自己衝鋒時觸發）。"
   },
   {
     keys: ["Anti-Fly", "Anti-fly", "反飛行"],
@@ -214,16 +214,6 @@ export const KEYWORD_GLOSSARY = [
     keys: ["Control", "控制值", "占點值"],
     title: "控制值（占點值） Control",
     desc: "先鋒模式中，目標點 3\" 內每名存活模型貢獻的控制數值，加總後較高的一方控制該目標點。"
-  },
-  {
-    keys: ["MUSICIAN", "Musician", "樂手"],
-    title: "樂手 Musician",
-    desc: "提升單位士氣與機動的輔助模型（實際效果依該單位先鋒戰爭卷軸記載為準）。"
-  },
-  {
-    keys: ["STANDARD BEARER", "Standard Bearer", "旗手"],
-    title: "旗手 Standard Bearer",
-    desc: "提升單位佔點能力或控制分數的輔助模型（通常讓單位控制值額外 +1）。"
   },
   {
     keys: ["SPELL", "Spell", "法術"],
