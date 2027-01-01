@@ -4,6 +4,7 @@ import {
   highlightKeywordsInHtml,
   KeywordTooltips
 } from "./utils/keyword-tooltips.mjs";
+import { StatusMarkers } from "./utils/status-markers.mjs";
 import { ObjectiveDataModel, TerrainDataModel, UnitDataModel } from "./data/actor-models.mjs";
 import {
   AbilityDataModel,
@@ -83,8 +84,13 @@ Hooks.once("init", () => {
     toggleMoveLimit: () => TokenMoveLimiter.toggleEnforcement(),
     registerKeywordTranslations: (map) => registerKeywordTranslations(map),
     formatKeywordZh: (k) => formatKeywordZh(k),
-    registerKeywordGlossary: (entries) => KeywordTooltips.registerGlossary(entries)
+    registerKeywordGlossary: (entries) => KeywordTooltips.registerGlossary(entries),
+    applyMarker: (actor, statusId, opts) => StatusMarkers.applyStatusMarker(actor, statusId, opts),
+    removeMarker: (actor, statusId, opts) => StatusMarkers.removeStatusMarker(actor, statusId, opts)
   };
+
+  // Register native Foundry status effects for Spearhead markers (Grudge Mark, Quarry, Strike-first/last, etc.)
+  StatusMarkers.registerSpearheadStatusEffects();
 
   // Document & Canvas Placeable Classes
   CONFIG.Actor.documentClass = AosActor;
@@ -352,6 +358,7 @@ Hooks.on("getSceneControlButtons", (controls) => {
 Hooks.on("renderChatMessageHTML", (message, html) => {
   AttackFlow.bindChatListeners(message, html);
   BattleTrackerApp.bindRollOffListeners(message, html);
+  StatusMarkers.bindChatListeners(message, html);
 
   const root = html instanceof HTMLElement ? html : html[0];
   root?.querySelectorAll("[data-aos-quickstart]").forEach((btn) => {

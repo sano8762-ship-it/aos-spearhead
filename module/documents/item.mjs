@@ -1,5 +1,9 @@
 import { formatKeywordZh } from "../constants.mjs";
 import { getKeywordDescription, highlightKeywordsInHtml } from "../utils/keyword-tooltips.mjs";
+import {
+  applyStatusMarker,
+  detectStatusMarkersFromAbility
+} from "../utils/status-markers.mjs";
 import { AttackFlow } from "../dice/attack-flow.mjs";
 
 /**
@@ -67,6 +71,40 @@ export class AosItem extends foundry.documents.Item {
           .join("")}</div>`
       : "";
 
+    const detectedMarkers = detectStatusMarkersFromAbility(this);
+    const targetedActors = [...new Set(Array.from(game.user?.targets ?? []).map((t) => t.actor).filter(Boolean))];
+    const appliedLines = [];
+    if (detectedMarkers.length && targetedActors.length) {
+      for (const m of detectedMarkers) {
+        for (const tActor of targetedActors) {
+          if (!tActor.isOwner) continue;
+          const res = await applyStatusMarker(tActor, m.id, { sourceName: this.name, countDelta: 1 });
+          if (res) appliedLines.push(`${tActor.name} ← 【${res.name}】`);
+        }
+      }
+    }
+
+    const appliedHtml = appliedLines.length
+      ? `<div class="aos-marker-applied"><i class="fa-solid fa-check-circle"></i> 已附加狀態：${appliedLines.join("、")}</div>`
+      : "";
+
+    const escAttr = (v) => String(v || "").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const markerButtonsHtml = detectedMarkers.length
+      ? `<div class="aos-marker-actions">${detectedMarkers
+          .map(
+            (m) => `
+          <div class="aos-marker-row">
+            <button type="button" class="aos-marker-btn apply" data-aos-apply-marker="${m.id}" data-source-name="${escAttr(this.name)}">
+              <i class="fa-solid fa-tag"></i> 上狀態：${m.name}
+            </button>
+            <button type="button" class="aos-marker-btn remove" data-aos-remove-marker="${m.id}">
+              <i class="fa-solid fa-eraser"></i> 移除
+            </button>
+          </div>`
+          )
+          .join("")}</div>`
+      : "";
+
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this.actor }),
       rolls,
@@ -81,6 +119,8 @@ export class AosItem extends foundry.documents.Item {
             ${rollSection}
             ${this.system.declare ? `<div class="aos-ability-block"><strong>宣告 Declare：</strong>${highlightKeywordsInHtml(this.system.declare)}</div>` : ""}
             <div class="aos-ability-block"><strong>效果 Effect：</strong>${highlightKeywordsInHtml(this.system.effect || "—")}</div>
+            ${appliedHtml}
+            ${markerButtonsHtml}
             ${keywordsHTML}
           </div>
         </div>
