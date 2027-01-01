@@ -377,9 +377,11 @@ export function findRayFirstCollision({
     const b = 2 * (fx * dx + fy * dy);
     const c = fx * fx + fy * fy - minDist * minDist;
 
-    // Already touching/overlapping at start: check if moving further inward
+    // Already touching/overlapping at start: allow sliding sideways/away without locking at 0.00"
     if (c <= 0) {
-      if (b < 0) {
+      const distStart = Math.hypot(fx, fy);
+      const distEnd = Math.hypot(endCx - obsCx, endCy - obsCy);
+      if (distStart < minDist - 2.0 && distEnd < distStart - 1.5) {
         bestT = 0;
         blocked = true;
         hitName = act.name || "";

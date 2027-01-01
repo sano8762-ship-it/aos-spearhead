@@ -573,6 +573,9 @@ export class BattlefieldGenerator {
       }
     });
 
+    // Ensure FVTT v14 embedded Level document receives the background texture immediately
+    await BattlefieldGenerator.applySceneBackground(scene, mapPath, boardSpec.bgColor);
+
     await scene.createEmbeddedDocuments("Token", objectiveTokensData);
 
     // Bind Scene to Table and grant multi-table navigation visibility
