@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
+
+## [1.9.2] - 2027-01-01
+- Aligned `Obscuring`, `Cover`, and `Unstable` terrain keyword hover tooltips in `module/utils/keyword-tooltips.mjs` with AoS 4.0 core rules (`Obscuring` 1" / excluded keywords / halved ranged range rounding down; `Cover` charge & `FLY` exceptions; `Unstable` >1" height restriction).
+
+## [1.9.1] - 2027-01-01
+- Unified Traditional Chinese Spearhead glossary aliases in `module/utils/keyword-tooltips.mjs` (`破甲 ↔ 穿甲`, `保護／保護骰 ↔ 豁免`, `占點值 ↔ 控制值`, `勇士 ↔ 隊長`) and added Spearhead-specific notes on Spell/Prayer tooltips.
+
+## [1.9.0] - 2026-12-31
+- Added `module/utils/keyword-tooltips.mjs` to highlight rule keywords in blue (`.aos-kw-ref`) with a viewport-clamped `position: fixed` floating hover tooltip (`#aos-kw-floating-tooltip`) across unit sheets, BattleTracker, chat cards, and Rules Journals.
+
+## [1.8.1] - 2026-12-31
+- Fixed unclickable `TabbedChatManager` bar buttons and dropdown by using capture-phase `document` delegation, skipping `#chat-notifications`, removing duplicate local listeners, and enforcing `pointer-events: auto !important; z-index: 50;`.
+
+## [1.8.0] - 2026-12-31
+- Added `module/canvas/squad-drop.mjs` (`SquadDropManager`) intercepting `dropCanvasData` for multi-model units (`models.max > 1`) with count slider/presets (`1`, half, alive, full), 3 formations (`twoRows`, `line`, `cluster` with `0.15"` gap), auto-numbering, and auto-selection.
+
+## [1.7.0] - 2026-12-31
+- Added immediate 1D6 vs 1D6 pre-battle roll-off (`BattleTrackerApp.runPriorityRollOff`).
+- Added Defender battlefield realm/board/deployment selection with `switchSceneBoard` socket sync for non-GM Defenders.
+- Added full Traditional Chinese keyword localization (`KEYWORD_ZH_MAP`, `formatKeywordZh`, `kwZh` Handlebars helper).
+
+## [1.6.2] - 2026-12-31
+- Enlarged `BattleTrackerApp` to `880×840` and fixed flex-shrink clipping on `.aos-tracker-scroll`, Twist, and Tactic cards.
+- Enhanced `DeploymentOverlay` visibility with `6" 中立緩衝帶（不可部署）` label and FVTT v14 container fallback.
+- Added HUD `部署區` toggle button.
+
+## [1.6.1] - 2026-12-31
+- Fixed blank battlemat floor on FVTT v14 by syncing embedded `Level` documents (`scene.levels`) via `BattlefieldGenerator.applySceneBackground()` and `getSceneBackgroundSrc()`.
+- Added deployment layout choice (`對邊` / `斜邊`) on Round 1 roll-off and introduced `module/canvas/deployment-overlay.mjs`.
+
+## [1.6.0] - 2026-12-31
+- Added custom table naming (`TableManager.renameTable`) and GM full-table reset (`TableManager.resetEntireTable`).
+
+## [1.5.0] - 2026-12-31
+- Added 4 original `30"×22.4"` WebP battlemat boards with live HUD switcher and legacy SVG auto-upgrade.
+
+## [1.4.0] - 2026-12-31
+- Added persistent canvas Round / 7-Phase HUD bar and one-click Start-of-Round priority roll and Twist/Tactic draw automation.
+
+## [1.3.3] - 2026-12-31
+- Fixed `TokenMoveLimiter` locking tokens at max Move; anchored single-leg drags at origin so tokens can always be pulled back freely.
+
+## [1.3.2] - 2026-12-31
+- Fixed `DataPackManager` flex text clipping and added original top-down WebP terrain/objective textures with FVTT v14 `texture.src` auto-upgrade.
+
+## [1.3.1] - 2026-12-31
+- Synced `prototypeToken` texture in `DataPackManager` with graceful fallback when external pack assets are absent.
+
+## [1.3.0] - 2026-12-31
+- Added `TokenMoveLimiter` single-drag Move cap and PIXI Limit Ghost silhouette.
+
+## [1.2.0] - 2026-12-31
+- Added multi-table isolation (`TableManager`) and tabbed chat (`TabbedChatManager`) with per-table roll/skill isolation and cross-table text chat.
+
+## [1.1.0] - 2026-12-31
+- Added FVTT Rules Journals, double-turn draw lock, melee activation queue, and pre-battle loadout updates.
+
+## [1.0.0] - 2026-12-31
+- Initial release of `aos-spearhead` skirmish wargame system for Foundry VTT v14.
