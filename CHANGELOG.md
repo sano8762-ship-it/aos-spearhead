@@ -2,6 +2,12 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.17] - 2027-01-01
+- **Removed giant outer `3"` objective halo** (`module/canvas/auras.mjs`, `module/apps/battlefield-generator.mjs`):
+  - Previously, reused `objective` actors kept `system.contestRangeInches = 3`, causing Foundry to draw a huge `12"` diameter halo around the `6"` objective disc.
+  - `auras.mjs` now renders **only the exact `6"` printed Spearhead objective circle** (`rx, ry`), and `generateScene` updates reused `objective` and `terrain` actors to the latest `baseMm: 152.4, contestRangeInches: 0` and terrain dimensions.
+- **Replaced `assets/terrain/terrain-large.webp` with an elongated top-down L-wall (`1145×346 RGBA`, aspect `3.31`)** so it fills the `6.1" × 1.6"` footprint edge-to-edge without square letterboxing.
+
 ## [1.9.16] - 2027-01-01
 - **Strict Spearhead-Only Rules Cleanup**:
   - Replaced leftover `全力防禦 +1 Save` checkbox label in `module/dice/attack-flow.mjs` with `豁免 +1（技能／特質／環境增益）`.

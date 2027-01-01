@@ -136,26 +136,13 @@ export class TokenAuras {
       const ctrl = actor.system.controlledBy || "none";
       const zoneColor =
         ctrl === "attacker" ? 0x3b82f6 : ctrl === "defender" ? 0xef4444 : 0xd4af37;
-      const extraRange = Number(actor.system.contestRangeInches ?? 0);
-      const contestPx = Math.max(0, extraRange) * ppi;
 
-      // In Spearhead, the printed 6" circle IS the entire contest zone (contestRangeInches = 0).
-      // Only draw an outer ring if contestRangeInches > 0 (custom/legacy objective).
-      if (contestPx > 0) {
-        drawEllipseRing(g, 0, 0, rx + contestPx, ry + contestPx, {
-          strokeWidth: 1.5,
-          strokeColor: zoneColor,
-          strokeAlpha: 0.38,
-          fillColor: zoneColor,
-          fillAlpha: 0.04
-        });
-      }
-
-      // Objective Circle Ring (exact 6" diameter / 3" radius in Spearhead)
+      // Spearhead-only rule: the printed 6" diameter circle (3" radius) IS the entire objective.
+      // Models must be wholly or partially ON the circle to contest it (NO outer 3" halo!).
       drawEllipseRing(g, 0, 0, rx, ry, {
         strokeWidth: 2.5,
         strokeColor: 0xffd700,
-        strokeAlpha: 0.9,
+        strokeAlpha: 0.92,
         fillColor: zoneColor,
         fillAlpha: 0.14
       });

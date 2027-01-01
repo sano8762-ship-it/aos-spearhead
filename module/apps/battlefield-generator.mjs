@@ -444,6 +444,15 @@ export class BattlefieldGenerator {
             contestRangeInches: 0
           }
         });
+      } else {
+        await objActor.update({
+          name: objName,
+          img: objectiveTexture,
+          "prototypeToken.texture.src": objectiveTexture,
+          "system.realm": mapVisualRealm,
+          "system.baseMm": 152.4,
+          "system.contestRangeInches": 0
+        });
       }
       objectiveTokensData.push({
         name: objName,
@@ -504,6 +513,17 @@ export class BattlefieldGenerator {
               widthInches: ts.w,
               heightInches: ts.h
             }
+          });
+        } else {
+          await tActor.update({
+            img: ts.tex,
+            "prototypeToken.texture.src": ts.tex,
+            "system.sizeCategory": ts.sizeCategory,
+            "system.cover": ts.cover,
+            "system.obscuring": ts.obscuring,
+            "system.unstable": ts.unstable,
+            "system.widthInches": ts.w,
+            "system.heightInches": ts.h
           });
         }
         objectiveTokensData.push({
