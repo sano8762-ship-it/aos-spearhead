@@ -2,6 +2,9 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [1.9.5] - 2027-01-01
+- Fixed BattleTracker 7-phase button (`.phase-step`) overflow where FVTT v14's default fixed `<button>` height pushed icons above the border; added `height: auto !important; min-height: 46px; justify-content: center; line-height: 1.2;` and clean icon/label spacing.
+
 ## [1.9.4] - 2027-01-01
 - **Fixed deployment overlay misalignment**: Anchored `DeploymentOverlay` to `canvas.dimensions.sceneRect` (`x, y, width, height`) instead of `(0, 0)` so deployment boxes align 1:1 with the battlemat regardless of scene padding.
 - **Fixed Spearhead neutral buffer width**: Updated `computeDeploymentZones` default `bufferIn` from `6"` (`3"` per side) to **`12"` (`6"` per side of the center line)** matching the official Spearhead rule (*wholly within friendly territory and more than 6" from enemy territory*). Label updated to `中立緩衝帶（距中線單邊 6"／總寬 12" 不可部署）`.
