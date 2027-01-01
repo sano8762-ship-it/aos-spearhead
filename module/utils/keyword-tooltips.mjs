@@ -196,14 +196,29 @@ export const KEYWORD_GLOSSARY = [
     desc: "可於英雄階段頌唱【祈禱】技能，為友方提供祝福或對敵軍造成神罰。"
   },
   {
-    keys: ["CHAMPION", "Champion", "隊長"],
-    title: "隊長 Champion",
+    keys: ["CHAMPION", "Champion", "隊長", "勇士"],
+    title: "隊長（勇士） Champion",
     desc: "多模型單位中的精英小隊長，其近戰武器攻擊次數（Attacks）通常額外 +1。"
+  },
+  {
+    keys: ["Rend", "穿甲", "破甲"],
+    title: "穿甲（破甲） Rend",
+    desc: "攻擊成功造傷後，扣減目標的豁免（保護）擲骰結果；例如穿甲 1 會使對手豁免骰 -1。"
+  },
+  {
+    keys: ["Save", "豁免", "保護", "保護骰"],
+    title: "豁免（保護） Save",
+    desc: "受到造傷後擲 1D6 嘗試擋下傷害的數值（扣除攻擊方穿甲值後，仍須 ≥ 豁免值才算擋下）。"
+  },
+  {
+    keys: ["Control", "控制值", "占點值"],
+    title: "控制值（占點值） Control",
+    desc: "先鋒模式中，目標點 3\" 內每名存活模型貢獻的控制數值，加總後較高的一方控制該目標點。"
   },
   {
     keys: ["MUSICIAN", "Musician", "樂手"],
     title: "樂手 Musician",
-    desc: "提升單位士氣與機動的輔助模型（實際效果依該單位戰爭卷軸記載為準）。"
+    desc: "提升單位士氣與機動的輔助模型（實際效果依該單位先鋒戰爭卷軸記載為準）。"
   },
   {
     keys: ["STANDARD BEARER", "Standard Bearer", "旗手"],
@@ -212,18 +227,18 @@ export const KEYWORD_GLOSSARY = [
   },
   {
     keys: ["SPELL", "Spell", "法術"],
-    title: "法術 Spell",
-    desc: "由【巫師】於英雄階段擲 2D6 檢定施放的魔法技能。"
+    title: "法術 Spell（先鋒規則）",
+    desc: "由【巫師】於英雄階段擲 2D6 檢定施放的魔法技能（先鋒模式無解咒、無施法反噬，也無獨立顯化單位）。"
   },
   {
     keys: ["PRAYER", "Prayer", "祈禱"],
-    title: "祈禱 Prayer",
-    desc: "由【祭司】於英雄階段擲骰檢定頌唱的信仰技能。"
+    title: "祈禱 Prayer（先鋒規則）",
+    desc: "由【祭司】於英雄階段擲骰檢定頌唱的信仰技能（先鋒模式無解咒與反噬）。"
   },
   {
     keys: ["RAMPAGE", "Rampage", "暴走"],
     title: "暴走 Rampage",
-    desc: "通常由【巨獸】於戰鬥階段發動的強大破壞性技能（同一階段通常限選一個暴走）。"
+    desc: "通常由【巨獸】於近戰階段發動的強大破壞性技能（同一階段通常限選一個暴走）。"
   },
   {
     keys: ["REACTION", "Reaction", "反應"],
