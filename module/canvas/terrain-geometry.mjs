@@ -195,3 +195,123 @@ export function evaluateUnitTerrainStatus({ cx, cy, rx, ry, terrainDocs, ppi, is
     unitPt
   };
 }
+
+/**
+ * Check if a circular base at `(px, py)` with radius `rPx` overlaps a world-space polygon.
+ */
+function circleOverlapsPolygon(px, py, rPx, poly) {
+  if (isPointInPolygon(px, py, poly)) return true;
+  const rSq = rPx * rPx;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if (closestPointOnSegment(px, py, a.x, a.y, b.x, b.y).distSq < rSq) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Minimum unsigned distance (in pixels) from point `(px, py)` to polygon edges.
+ */
+function minDistToPolygonEdges(px, py, poly) {
+  let bestSq = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const dSq = closestPointOnSegment(px, py, a.x, a.y, b.x, b.y).distSq;
+    if (dSq < bestSq) bestSq = dSq;
+  }
+  return Math.sqrt(bestSq);
+}
+
+/**
+ * Find the earliest fraction `t` in `[0, 1]` along ray `(startCx, startCy) -> (endCx, endCy)`
+ * where a circular base of radius `baseRadiusPx` first touches any rotated terrain polygon
+ * (L-shaped large wall or rectangular small wall / crypt).
+ * Uses a fine sweep + 8-step binary refinement for sub-pixel accuracy on concave L-corners.
+ * If already overlapping at `t = 0`, allows sliding sideways/away without locking at `0`.
+ */
+export function findRayFirstTerrainCollision({
+  startCx,
+  startCy,
+  endCx,
+  endCy,
+  baseRadiusPx,
+  terrainDocs,
+  ppi
+}) {
+  const dx = endCx - startCx;
+  const dy = endCy - startCy;
+  const segLen = Math.hypot(dx, dy);
+  if (segLen < 0.5 || !terrainDocs?.length) {
+    return { t: 1, blocked: false, hitName: "", distPx: segLen };
+  }
+
+  const rCollide = Math.max(1, baseRadiusPx + 0.5);
+  const stepSizePx = Math.max(4, Math.min(12, baseRadiusPx * 0.25));
+  const steps = Math.max(1, Math.min(64, Math.ceil(segLen / stepSizePx)));
+
+  let bestT = 1;
+  let blocked = false;
+  let hitName = "";
+
+  for (const doc of terrainDocs) {
+    if (!doc || doc.actor?.type !== "terrain") continue;
+    const poly = getTerrainWorldPolygon(doc, ppi);
+    if (poly.length < 3) continue;
+
+    // Already touching/overlapping at start: allow pulling/sliding out freely
+    if (circleOverlapsPolygon(startCx, startCy, rCollide, poly)) {
+      const startClear = isPointInPolygon(startCx, startCy, poly)
+        ? -minDistToPolygonEdges(startCx, startCy, poly)
+        : minDistToPolygonEdges(startCx, startCy, poly);
+      const endClear = isPointInPolygon(endCx, endCy, poly)
+        ? -minDistToPolygonEdges(endCx, endCy, poly)
+        : minDistToPolygonEdges(endCx, endCy, poly);
+      if (startClear < rCollide - 2.0 && endClear < startClear - 1.5) {
+        if (0 < bestT) {
+          bestT = 0;
+          blocked = true;
+          hitName = doc.name || "";
+        }
+      }
+      continue;
+    }
+
+    let prevT = 0;
+    for (let s = 1; s <= steps; s++) {
+      const curT = s / steps;
+      if (curT > bestT) break;
+      const px = startCx + dx * curT;
+      const py = startCy + dy * curT;
+      if (circleOverlapsPolygon(px, py, rCollide, poly)) {
+        // Binary refine contact point between prevT (clear) and curT (overlapping)
+        let lo = prevT;
+        let hi = curT;
+        for (let iter = 0; iter < 8; iter++) {
+          const mid = (lo + hi) * 0.5;
+          const mx = startCx + dx * mid;
+          const my = startCy + dy * mid;
+          if (circleOverlapsPolygon(mx, my, rCollide, poly)) hi = mid;
+          else lo = mid;
+        }
+        if (lo < bestT) {
+          bestT = lo;
+          blocked = true;
+          hitName = doc.name || "";
+        }
+        break;
+      }
+      prevT = curT;
+    }
+  }
+
+  return {
+    t: bestT,
+    blocked,
+    hitName,
+    distPx: segLen * bestT
+  };
+}

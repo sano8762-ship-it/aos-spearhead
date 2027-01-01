@@ -1,7 +1,7 @@
 import { SPEARHEAD_BOARD, SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
 import { getPixelsPerInch } from "./measurement.mjs";
 import { validateTokenPlacement } from "./deployment-validator.mjs";
-import { evaluateUnitTerrainStatus } from "./terrain-geometry.mjs";
+import { evaluateUnitTerrainStatus, findRayFirstTerrainCollision } from "./terrain-geometry.mjs";
 
 /**
  * Determine the single-drag movement allowance (in inches) for an Actor.
@@ -397,6 +397,30 @@ export function findRayFirstCollision({
       bestT = tHit;
       blocked = true;
       hitName = act.name || "";
+    }
+  }
+
+  // Also check exact rotated L-shape / rectangle terrain collision for non-flying units
+  const kwText = (movingDoc?.actor?.system?.keywords || []).join(" ");
+  const isFlying = /\bFLY\b|飛行/i.test(kwText);
+  if (!isFlying) {
+    const terrainDocs = (otherDocs || []).filter((d) => d && d.id !== movingDoc.id && d.actor?.type === "terrain");
+    if (terrainDocs.length > 0) {
+      const rMover = getEffectiveRadiusAlongDir(mover.rx, mover.ry, ux, uy);
+      const tHit = findRayFirstTerrainCollision({
+        startCx,
+        startCy,
+        endCx,
+        endCy,
+        baseRadiusPx: rMover,
+        terrainDocs,
+        ppi
+      });
+      if (tHit.blocked && tHit.t < bestT) {
+        bestT = tHit.t;
+        blocked = true;
+        hitName = tHit.hitName || "地形";
+      }
     }
   }
 
