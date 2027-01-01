@@ -191,6 +191,134 @@ export function clampWaypointsToBudget(originX, originY, waypoints, totalBudgetP
   return out;
 }
 
+/**
+ * Compute physical base center and radii `(rx, ry)` in pixels for a TokenDocument.
+ * Falls back cleanly to half of the token's pixel box when baseMm is unset.
+ */
+export function getTokenBaseRadiiPx(tokenDoc, ppi) {
+  const scene = tokenDoc?.parent;
+  const gridSize = Number(scene?.grid?.size) || 100;
+  const boxW = (Number(tokenDoc?.width) || 1) * gridSize;
+  const boxH = (Number(tokenDoc?.height) || 1) * gridSize;
+  const actor = tokenDoc?.actor;
+
+  const baseMm = Number(actor?.system?.baseMm ?? 0);
+  const baseLengthMm = Number(actor?.system?.baseLengthMm ?? 0);
+  const rx = baseMm > 0 && ppi > 0 ? (baseMm / 25.4 / 2) * ppi : boxW / 2;
+  const ry = baseLengthMm > 0 && ppi > 0 ? (baseLengthMm / 25.4 / 2) * ppi : rx;
+  return { rx, ry, boxW, boxH };
+}
+
+function getEffectiveRadiusAlongDir(rx, ry, nx, ny) {
+  if (Math.abs(rx - ry) < 0.5) return rx;
+  return Math.hypot(rx * nx, ry * ny);
+}
+
+/**
+ * Iteratively resolve base-to-base collisions between a moving unit token and all
+ * other living unit tokens on the scene (excluding objectives, terrain, slain models,
+ * and battlefield marker tokens).
+ */
+export function resolveUnitCollision({
+  movingDoc,
+  origX,
+  origY,
+  targetX,
+  targetY,
+  otherDocs,
+  ppi,
+  maxIterations = 12
+}) {
+  const mover = getTokenBaseRadiiPx(movingDoc, ppi);
+  let cx = targetX + mover.boxW / 2;
+  let cy = targetY + mover.boxH / 2;
+  const origCx = origX + mover.boxW / 2;
+  const origCy = origY + mover.boxH / 2;
+
+  const obstacles = [];
+  for (const doc of otherDocs || []) {
+    if (!doc || doc.id === movingDoc.id) continue;
+    const act = doc.actor;
+    if (!act || act.type !== "unit") continue;
+    const hp = Number(act.system?.health?.value ?? 1);
+    const models = Number(act.system?.models?.value ?? 1);
+    if (hp <= 0 || models <= 0) continue;
+    if (act.getFlag?.(SYSTEM_ID, "isBattlefieldToken")) continue;
+    const r = getTokenBaseRadiiPx(doc, ppi);
+    obstacles.push({
+      id: doc.id,
+      cx: doc.x + r.boxW / 2,
+      cy: doc.y + r.boxH / 2,
+      rx: r.rx,
+      ry: r.ry
+    });
+  }
+
+  let collided = false;
+  for (let iter = 0; iter < maxIterations; iter++) {
+    let anyPush = false;
+    for (const obs of obstacles) {
+      let dx = cx - obs.cx;
+      let dy = cy - obs.cy;
+      let dist = Math.hypot(dx, dy);
+
+      let nx = 1;
+      let ny = 0;
+      if (dist > 0.01) {
+        nx = dx / dist;
+        ny = dy / dist;
+      } else {
+        // Exactly stacked: push back toward drag origin
+        const bx = origCx - obs.cx;
+        const by = origCy - obs.cy;
+        const bLen = Math.hypot(bx, by);
+        if (bLen > 0.01) {
+          nx = bx / bLen;
+          ny = by / bLen;
+        }
+      }
+
+      const rMover = getEffectiveRadiusAlongDir(mover.rx, mover.ry, nx, ny);
+      const rObs = getEffectiveRadiusAlongDir(obs.rx, obs.ry, nx, ny);
+      const minDist = rMover + rObs + 0.5;
+
+      if (dist < minDist) {
+        const push = minDist - dist;
+        cx += nx * push;
+        cy += ny * push;
+        collided = true;
+        anyPush = true;
+      }
+    }
+    if (!anyPush) break;
+  }
+
+  // Verify final position doesn't still overlap (e.g., tightly wedged)
+  let stillOverlapping = false;
+  for (const obs of obstacles) {
+    const dx = cx - obs.cx;
+    const dy = cy - obs.cy;
+    const dist = Math.hypot(dx, dy);
+    const nx = dist > 0.01 ? dx / dist : 1;
+    const ny = dist > 0.01 ? dy / dist : 0;
+    const minDist =
+      getEffectiveRadiusAlongDir(mover.rx, mover.ry, nx, ny) +
+      getEffectiveRadiusAlongDir(obs.rx, obs.ry, nx, ny) -
+      0.5;
+    if (dist < minDist) {
+      stillOverlapping = true;
+      break;
+    }
+  }
+
+  return {
+    x: Math.round(cx - mover.boxW / 2),
+    y: Math.round(cy - mover.boxH / 2),
+    collided,
+    stillOverlapping
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /*  PIXI v7 / v8 Compatible Dashed Geometry Drawing Helpers           */
 /* ------------------------------------------------------------------ */
@@ -405,29 +533,68 @@ export class TokenMoveLimiter {
         return;
       }
 
-      if (!allowance.enforced || !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass()) {
-        return;
-      }
-
       const ppi = getPixelsPerInch(tokenDoc.parent);
       const maxMovePx = allowance.maxInches * ppi;
       const origX = tokenDoc.x;
       const origY = tokenDoc.y;
-      const destX = changed.x ?? origX;
-      const destY = changed.y ?? origY;
+      let destX = changed.x ?? origX;
+      let destY = changed.y ?? origY;
 
-      const distPx = Math.hypot(destX - origX, destY - origY);
-      if (distPx > maxMovePx + 0.75) {
-        const clamped = clampSegmentToBudget({
-          anchorX: origX,
-          anchorY: origY,
+      // 1) Movement budget clamp (when enforced)
+      const enforceMoveCap = allowance.enforced && TokenMoveLimiter.isEnforced() && !TokenMoveLimiter.isAltBypass();
+      if (enforceMoveCap) {
+        const distPx = Math.hypot(destX - origX, destY - origY);
+        if (distPx > maxMovePx + 0.75) {
+          const clamped = clampSegmentToBudget({
+            anchorX: origX,
+            anchorY: origY,
+            targetX: destX,
+            targetY: destY,
+            budgetPx: maxMovePx
+          });
+          destX = clamped.x;
+          destY = clamped.y;
+          changed.x = destX;
+          changed.y = destY;
+          TokenMoveLimiter.notifyClampedOnce(actor.name, allowance.label);
+        }
+      }
+
+      // 2) Unit-to-unit base collision push-out (always on unless holding Alt, slain, or marker token)
+      const shouldCollide =
+        actor?.type === "unit" &&
+        !actor.getFlag?.(SYSTEM_ID, "isBattlefieldToken") &&
+        Number(actor.system?.health?.value ?? 1) > 0 &&
+        Number(actor.system?.models?.value ?? 1) > 0 &&
+        !TokenMoveLimiter.isAltBypass();
+
+      if (shouldCollide && tokenDoc.parent?.tokens) {
+        const otherDocs = Array.from(tokenDoc.parent.tokens.values());
+        const res = resolveUnitCollision({
+          movingDoc: tokenDoc,
+          origX,
+          origY,
           targetX: destX,
           targetY: destY,
-          budgetPx: maxMovePx
+          otherDocs,
+          ppi
         });
-        changed.x = clamped.x;
-        changed.y = clamped.y;
-        TokenMoveLimiter.notifyClampedOnce(actor.name, allowance.label);
+
+        if (res.collided) {
+          let finalX = res.x;
+          let finalY = res.y;
+          // Ensure push-out does not exceed move budget if capped
+          if (enforceMoveCap && Math.hypot(finalX - origX, finalY - origY) > maxMovePx + 0.75) {
+            finalX = origX;
+            finalY = origY;
+          } else if (res.stillOverlapping) {
+            finalX = origX;
+            finalY = origY;
+          }
+          changed.x = finalX;
+          changed.y = finalY;
+          TokenMoveLimiter.notifyCollisionOnce(actor.name);
+        }
       }
     });
 
@@ -442,6 +609,13 @@ export class TokenMoveLimiter {
     Hooks.on("canvasTearDown", () => {
       TokenMoveLimiter.destroyOverlay();
     });
+  }
+
+  static notifyCollisionOnce(unitName) {
+    const now = Date.now();
+    if (now - TokenMoveLimiter._lastToastAt < 1800) return;
+    TokenMoveLimiter._lastToastAt = now;
+    ui.notifications?.warn(`🚫 【${unitName}】底盤不能與其他單位重疊！已自動彈開至邊緣（按住 Alt 可暫時忽略碰撞）。`);
   }
 
   static notifyClampedOnce(unitName, label) {
