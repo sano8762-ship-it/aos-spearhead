@@ -954,8 +954,39 @@ export class TokenMoveLimiter {
       fallbackAngleRad: dragState?.lastAngleRad ?? -Math.PI / 2
     });
 
-    const finalX = isUnlocked ? Math.round(rawX) : seg.x;
-    const finalY = isUnlocked ? Math.round(rawY) : seg.y;
+    const preCollideX = isUnlocked ? Math.round(rawX) : seg.x;
+    const preCollideY = isUnlocked ? Math.round(rawY) : seg.y;
+    let finalX = preCollideX;
+    let finalY = preCollideY;
+
+    if (!isUnlocked && token.document?.parent?.tokens) {
+      const shouldCollide =
+        token.actor?.type === "unit" &&
+        !token.actor.getFlag?.(SYSTEM_ID, "isBattlefieldToken") &&
+        Number(token.actor.system?.health?.value ?? 1) > 0 &&
+        Number(token.actor.system?.models?.value ?? 1) > 0;
+      if (shouldCollide) {
+        const movingIds = TokenMoveLimiter.activeDrags.size > 1
+          ? new Set(TokenMoveLimiter.activeDrags.keys())
+          : null;
+        const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
+          (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
+        );
+        const rayHit = findRayFirstCollision({
+          movingDoc: token.document,
+          anchorX,
+          anchorY,
+          targetX: preCollideX,
+          targetY: preCollideY,
+          otherDocs,
+          ppi
+        });
+        if (rayHit.blocked) {
+          finalX = Math.round(rayHit.x);
+          finalY = Math.round(rayHit.y);
+        }
+      }
+    }
 
     if (dragState) dragState.updatedByWaypoint = true;
 
@@ -966,8 +997,8 @@ export class TokenMoveLimiter {
       anchorY,
       rawX,
       rawY,
-      clampedX: finalX,
-      clampedY: finalY,
+      clampedX: preCollideX,
+      clampedY: preCollideY,
       limitX: seg.limitX,
       limitY: seg.limitY,
       isClamped: !isUnlocked && seg.isClamped,
@@ -1019,12 +1050,48 @@ export class TokenMoveLimiter {
       fallbackAngleRad: dragState?.lastAngleRad ?? -Math.PI / 2
     });
 
-    if (!isUnlocked && seg.isClamped) {
-      if (previewClone.document) {
-        previewClone.document.x = seg.x;
-        previewClone.document.y = seg.y;
+    const preCollideX = isUnlocked ? rawX : seg.x;
+    const preCollideY = isUnlocked ? rawY : seg.y;
+    let cloneX = preCollideX;
+    let cloneY = preCollideY;
+    let wasBlocked = false;
+
+    if (!isUnlocked && origToken.document?.parent?.tokens) {
+      const shouldCollide =
+        origToken.actor?.type === "unit" &&
+        !origToken.actor.getFlag?.(SYSTEM_ID, "isBattlefieldToken") &&
+        Number(origToken.actor.system?.health?.value ?? 1) > 0 &&
+        Number(origToken.actor.system?.models?.value ?? 1) > 0;
+      if (shouldCollide) {
+        const movingIds = TokenMoveLimiter.activeDrags.size > 1
+          ? new Set(TokenMoveLimiter.activeDrags.keys())
+          : null;
+        const otherDocs = Array.from(origToken.document.parent.tokens.values()).filter(
+          (doc) => !movingIds || doc.id === origToken.document.id || !movingIds.has(doc.id)
+        );
+        const rayHit = findRayFirstCollision({
+          movingDoc: origToken.document,
+          anchorX: originX,
+          anchorY: originY,
+          targetX: preCollideX,
+          targetY: preCollideY,
+          otherDocs,
+          ppi
+        });
+        if (rayHit.blocked) {
+          cloneX = Math.round(rayHit.x);
+          cloneY = Math.round(rayHit.y);
+          wasBlocked = true;
+        }
       }
-      previewClone.position?.set?.(seg.x, seg.y);
+    }
+
+    if (!isUnlocked && (seg.isClamped || wasBlocked)) {
+      if (previewClone.document) {
+        previewClone.document.x = cloneX;
+        previewClone.document.y = cloneY;
+      }
+      previewClone.position?.set?.(cloneX, cloneY);
     }
 
     TokenMoveLimiter.renderDragGhost(origToken, {
@@ -1034,8 +1101,8 @@ export class TokenMoveLimiter {
       anchorY: originY,
       rawX,
       rawY,
-      clampedX: isUnlocked ? rawX : seg.x,
-      clampedY: isUnlocked ? rawY : seg.y,
+      clampedX: preCollideX,
+      clampedY: preCollideY,
       limitX: seg.limitX,
       limitY: seg.limitY,
       isClamped: !isUnlocked && seg.isClamped,
