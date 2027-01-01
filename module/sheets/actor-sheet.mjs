@@ -423,11 +423,11 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const regHtml = (forceDef.regimentOptions || [])
       .map(
         (r, i) => `
-        <label class="aos-section-card" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;">
-          <input type="radio" name="regIdx" value="${i}" ${r.name === curReg || (!curReg && i === 0) ? "checked" : ""} style="margin-top:4px;" />
-          <div style="font-size:12.5px;">
-            <strong>${foundry.utils.escapeHTML(r.name)}</strong>
-            <span class="w-tag">${foundry.utils.escapeHTML(r.timingLabel || r.timing || "被動")}</span>
+        <label class="aos-section-card aos-loadout-opt" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;background:#fbf8f1;color:#1f1c18;">
+          <input type="radio" name="regIdx" value="${i}" ${r.name === curReg || (!curReg && i === 0) ? "checked" : ""} style="margin-top:4px;flex-shrink:0;" />
+          <div style="font-size:12.5px;color:#1f1c18;">
+            <strong style="color:#1f1c18;">${foundry.utils.escapeHTML(r.name)}</strong>
+            <span class="w-tag" style="background:#e9d8b4;color:#2c2112;border:1px solid #cbb17d;">${foundry.utils.escapeHTML(r.timingLabel || r.timing || "被動")}</span>
             <div style="margin-top:3px;color:#3f3a32;">${r.effect}</div>
           </div>
         </label>`
@@ -437,11 +437,11 @@ export class AosActorSheet extends HandlebarsApplicationMixin(ActorSheetV2) {
     const enhHtml = (forceDef.enhancementOptions || [])
       .map(
         (e, i) => `
-        <label class="aos-section-card" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;">
-          <input type="radio" name="enhIdx" value="${i}" ${e.name === curEnh || (!curEnh && i === 0) ? "checked" : ""} style="margin-top:4px;" />
-          <div style="font-size:12.5px;">
-            <strong>${foundry.utils.escapeHTML(e.name)}</strong>
-            <span class="w-tag">${foundry.utils.escapeHTML(e.timingLabel || e.timing || "被動")}</span>
+        <label class="aos-section-card aos-loadout-opt" style="display:flex;gap:8px;padding:8px 10px;cursor:pointer;margin-bottom:6px;background:#fbf8f1;color:#1f1c18;">
+          <input type="radio" name="enhIdx" value="${i}" ${e.name === curEnh || (!curEnh && i === 0) ? "checked" : ""} style="margin-top:4px;flex-shrink:0;" />
+          <div style="font-size:12.5px;color:#1f1c18;">
+            <strong style="color:#1f1c18;">${foundry.utils.escapeHTML(e.name)}</strong>
+            <span class="w-tag" style="background:#e9d8b4;color:#2c2112;border:1px solid #cbb17d;">${foundry.utils.escapeHTML(e.timingLabel || e.timing || "被動")}</span>
             <div style="margin-top:3px;color:#3f3a32;">${e.effect}</div>
           </div>
         </label>`

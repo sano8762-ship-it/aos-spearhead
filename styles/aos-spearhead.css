@@ -587,16 +587,25 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   color: #fff;
   font-size: 11px;
   font-weight: 700;
 }
 
+.aos-ability-box .ab-timing {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.25;
+}
+
 .ab-controls {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .ab-controls a {
   color: #fff;
@@ -608,8 +617,14 @@
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.35);
   border-radius: 3px;
-  padding: 1px 6px;
+  padding: 2px 6px;
   font-size: 10.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   cursor: pointer;
 }
 
@@ -2252,3 +2267,29 @@
 .aos-table-list .aos-section-card:hover {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
 }
+
+dialog .aos-section-card,
+.aos-loadout-opt {
+  background: #fbf8f1;
+  color: #1f1c18;
+}
+
+dialog .aos-section-card strong,
+dialog .aos-section-card p,
+dialog .aos-section-card div,
+.aos-loadout-opt strong,
+.aos-loadout-opt div {
+  color: #1f1c18;
+}
+
+dialog .aos-section-card .w-tag,
+.aos-loadout-opt .w-tag {
+  background: #e9d8b4;
+  color: #2c2112;
+  border: 1px solid #cbb17d;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+

@@ -58,7 +58,19 @@ export class WeaponDataModel extends foundry.abstract.TypeDataModel {
     }
     if (this.abilities.companion) tags.push("夥伴武器 Companion");
     if (this.abilities.shootInCombat) tags.push("近戰射擊 Shoot in Combat");
-    if (this.abilities.customAbility?.trim()) tags.push(this.abilities.customAbility.trim());
+    if (this.abilities.customAbility?.trim()) {
+      const custom = this.abilities.customAbility.trim();
+      const lower = custom.toLowerCase();
+      const isDup =
+        (this.abilities.critMortal && /^crit\s*\(mortals?\)$/i.test(custom)) ||
+        (this.abilities.critAutoWound && /^crit\s*\(auto[- ]?wounds?\)$/i.test(custom)) ||
+        (this.abilities.crit2Hits && /^crit\s*\(2\s*hits?\)$/i.test(custom)) ||
+        (this.abilities.chargePlusDamage && /^charge\s*\(\+1\s*damage\)$/i.test(custom)) ||
+        (this.abilities.companion && lower === "companion") ||
+        (this.abilities.shootInCombat && lower === "shoot in combat") ||
+        (this.abilities.antiKeyword?.trim() && lower.startsWith("anti-"));
+      if (!isDup) tags.push(custom);
+    }
     this.abilityTags = tags;
   }
 }
