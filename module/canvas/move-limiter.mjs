@@ -709,7 +709,14 @@ export class TokenMoveLimiter {
         !TokenMoveLimiter.isAltBypass();
 
       if (shouldCollide && tokenDoc.parent?.tokens) {
-        const otherDocs = Array.from(tokenDoc.parent.tokens.values());
+        const movingIds = options?.aosMovingIds instanceof Set
+          ? options.aosMovingIds
+          : TokenMoveLimiter.activeDrags.size > 1
+            ? new Set(TokenMoveLimiter.activeDrags.keys())
+            : null;
+        const otherDocs = Array.from(tokenDoc.parent.tokens.values()).filter(
+          (doc) => !movingIds || doc.id === tokenDoc.id || !movingIds.has(doc.id)
+        );
         const res = resolveUnitCollision({
           movingDoc: tokenDoc,
           origX,
@@ -1155,7 +1162,12 @@ export class TokenMoveLimiter {
     let ghostDistInches = (spentPx + Math.hypot(limitCx - anchorCx, limitCy - anchorCy)) / ppi;
 
     if (!isUnlocked && token.document?.parent?.tokens) {
-      const otherDocs = Array.from(token.document.parent.tokens.values());
+      const movingIds = TokenMoveLimiter.activeDrags.size > 1
+        ? new Set(TokenMoveLimiter.activeDrags.keys())
+        : null;
+      const otherDocs = Array.from(token.document.parent.tokens.values()).filter(
+        (doc) => !movingIds || doc.id === token.document.id || !movingIds.has(doc.id)
+      );
       const rayHit = findRayFirstCollision({
         movingDoc: token.document,
         anchorX,
@@ -1441,6 +1453,11 @@ export function createAosTokenClass(BaseTokenClass) {
         if (!Array.isArray(result)) return result;
         const [updates, updateOptions] = result;
         if (!Array.isArray(updates)) return result;
+
+        // Tag batch drags so preUpdateToken won't falsely collide moving squadmates against stale old positions
+        if (updates.length > 1 && updateOptions && typeof updateOptions === "object") {
+          updateOptions.aosMovingIds = new Set(updates.map((u) => u._id).filter(Boolean));
+        }
 
         const bypass = !TokenMoveLimiter.isEnforced() || TokenMoveLimiter.isAltBypass(event);
         if (bypass) {
