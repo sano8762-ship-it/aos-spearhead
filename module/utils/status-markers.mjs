@@ -122,7 +122,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-blot-toad",
     name: "【指示物】斑點蟾蜍 Blot Toad",
-    img: "icons/svg/poison.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-blot-toad.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Blot Toad Token）：</strong>友方與敵方模型均可穿過本標記，但不能在其上結束移動；除使用指定本標記的技能外，無法成為攻擊或技能目標。</p><ul><li><strong>蟾蜍惡臭 (Toad Stink)：</strong>敵方單位位於本標記 <strong>1\"</strong> 內時，控制分數 -3。</li><li><strong>蟾蜍狂怒 (Toad Rage)：</strong>撕裂翼龍騎士位於本標記 <strong>3\"</strong> 內時，顎部攻擊穿甲 +1、攻擊次數 +1。</li><li><strong>末日印記 (Marked for Doom)：</strong>敵方位於本標記 <strong>3\"</strong> 內時，靈蜥星見者傷害擲骰 +1。</li></ul>",
@@ -131,7 +131,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-gong-carrier",
     name: "【指示物】戰鑼手 Gong Carrier",
-    img: "icons/svg/sound.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-gong-carrier.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Gong Carrier Token）：</strong>煉獄步兵團的戰鑼手標記。使用「敲響戰鑼 (Strike the Gongs)」時可將本標記從戰場移除，並使 D3 個陣亡模型返回單位。</p>",
@@ -140,7 +140,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-trap",
     name: "【指示物】陷阱標記 Trap Token",
-    img: "icons/svg/trap.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-trap.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Trap Token）：</strong>交給位於將領 12\" 內的敵方單位。每當該目標被選中使用移動或衝鋒能力時擲 1D6：若為 4+，該能力無效並移除本標記。</p>",
@@ -149,7 +149,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-gnoblar",
     name: "【指示物】小地精／霜牙貓 Gnoblar / Frost Sabre",
-    img: "icons/svg/pawprint.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-gnoblar.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Gnoblar / Frost Sabre Token）：</strong>只要捕人者仍有任何小地精或霜牙貓標記在戰場上，單位即獲得守護 (5+)。每次守護成功時移除 1 個標記。</p>",
@@ -158,7 +158,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-relic-envoy",
     name: "【指示物】聖物使者 Relic Envoy",
-    img: "icons/svg/sun.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-relic-envoy.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Relic Envoy Token）：</strong>持有本標記的友方單位近戰造傷擲骰 +1。若自由公會元帥被摧毀，將本標記從戰場上移除。</p>",
@@ -167,7 +167,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-blackpowder-squire",
     name: "【指示物】黑火藥侍從 Blackpowder Squire",
-    img: "icons/svg/explosion.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-blackpowder-squire.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Blackpowder Squire Token）：</strong>持有本標記時，該單位的遠程武器獲得近戰射擊 (Shoot in Combat)。</p>",
@@ -176,7 +176,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-venomite-swarm",
     name: "【指示物】毒蟎蟲群 Venomite Swarm",
-    img: "icons/svg/biohazard.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-venomite-swarm.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Venomite Swarm Token）：</strong>使用「毒蛇蟲群 (Venomite Swarm)」時若本標記在戰場上，擲 1D3：擲出 1 移除本標記；擲出 2+ 對目標造成等同點數的致命傷。</p>",
@@ -185,7 +185,7 @@ export const BATTLEFIELD_TOKENS = [
   {
     id: "token-sun-acolyte",
     name: "【指示物】日輝侍僧 Sun Acolyte",
-    img: "icons/svg/flame.svg",
+    img: `systems/${SYSTEM_ID}/assets/tokens/token-sun-acolyte.webp`,
     baseMm: 25,
     summary:
       "<p><strong>指示物規則（Sun Acolyte Token）：</strong>喬泰克後裔的乘員標記（共 3 名）。每擁有 1 名控制分數 +1；無標記時控制分數上限為 1。豁免擲出未修正 1 後可能移除標記。</p>",
@@ -343,6 +343,9 @@ export async function spawnTokenActorAndPlace(tokenId, { ownerActor = null, fact
     (a) => a.type === "unit" && a.getFlag(SYSTEM_ID, "tokenDefId") === tokenId
   );
 
+  const sizeIn = Number(((def.baseMm || 25) / 25.4).toFixed(3));
+  const presetKey = `${def.baseMm || 25}mm`;
+
   if (!actor) {
     actor = await Actor.create({
       name: def.name,
@@ -359,13 +362,23 @@ export async function spawnTokenActorAndPlace(tokenId, { ownerActor = null, fact
         woundsPerModel: 1,
         models: { value: 1, max: 1 },
         health: { value: 1, max: 1 },
-        baseMm: def.baseMm || 25,
+        base: {
+          preset: presetKey,
+          widthMm: def.baseMm || 25,
+          heightMm: def.baseMm || 25,
+          shape: "circle",
+          showCombatRange: false,
+          showCoherency: false,
+          tokenRepresentsUnit: true
+        },
         keywords: ["TOKEN", "MARKER"],
         notes: def.summary
       },
       prototypeToken: {
         name: def.name.replace(/^【指示物】\s*/, ""),
         texture: { src: def.img },
+        width: sizeIn,
+        height: sizeIn,
         displayName: CONST.TOKEN_DISPLAY_MODES?.ALWAYS ?? 50,
         displayBars: CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0,
         actorLink: false
@@ -393,6 +406,18 @@ export async function spawnTokenActorAndPlace(tokenId, { ownerActor = null, fact
         }
       }
     ]);
+  } else if (actor.img !== def.img || actor.system?.base?.preset !== presetKey) {
+    await actor.update({
+      img: def.img,
+      "system.base.preset": presetKey,
+      "system.base.widthMm": def.baseMm || 25,
+      "system.base.heightMm": def.baseMm || 25,
+      "system.base.shape": "circle",
+      "prototypeToken.texture.src": def.img,
+      "prototypeToken.width": sizeIn,
+      "prototypeToken.height": sizeIn,
+      "prototypeToken.displayBars": CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0
+    });
   }
 
   let placedToken = null;

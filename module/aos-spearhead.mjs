@@ -429,6 +429,26 @@ Hooks.once("ready", async () => {
         if (isLegacyTex(curImg) || isLegacyTex(curTok)) {
           await actor.update({ img: objTex, "prototypeToken.texture.src": objTex });
         }
+      } else if (actor.type === "unit" && actor.getFlag(SYSTEM_ID, "isBattlefieldToken")) {
+        const tid = actor.getFlag(SYSTEM_ID, "tokenDefId");
+        const tDef = StatusMarkers.TOKEN_BY_ID.get(tid);
+        if (tDef) {
+          const sizeIn = Number(((tDef.baseMm || 25) / 25.4).toFixed(3));
+          const presetKey = `${tDef.baseMm || 25}mm`;
+          if (actor.img !== tDef.img || actor.system?.base?.preset !== presetKey) {
+            await actor.update({
+              img: tDef.img,
+              "system.base.preset": presetKey,
+              "system.base.widthMm": tDef.baseMm || 25,
+              "system.base.heightMm": tDef.baseMm || 25,
+              "system.base.shape": "circle",
+              "prototypeToken.texture.src": tDef.img,
+              "prototypeToken.width": sizeIn,
+              "prototypeToken.height": sizeIn,
+              "prototypeToken.displayBars": CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0
+            });
+          }
+        }
       } else if (actor.type === "terrain") {
         const targetTex = pickTerrainTex(actor.name, actor.system?.sizeCategory);
         const curImg = actor.img;
@@ -443,7 +463,31 @@ Hooks.once("ready", async () => {
       const updates = [];
       for (const tok of scene.tokens ?? []) {
         const actor = tok.actor;
-        if (!actor || (actor.type !== "objective" && actor.type !== "terrain")) continue;
+        if (!actor) continue;
+        if (actor.type === "unit" && actor.getFlag(SYSTEM_ID, "isBattlefieldToken")) {
+          const tDef = StatusMarkers.TOKEN_BY_ID.get(actor.getFlag(SYSTEM_ID, "tokenDefId"));
+          if (tDef) {
+            const sizeIn = Number(((tDef.baseMm || 25) / 25.4).toFixed(3));
+            const patch = { _id: tok.id };
+            let dirty = false;
+            if (tok.texture?.src !== tDef.img) {
+              patch["texture.src"] = tDef.img;
+              dirty = true;
+            }
+            if (Math.abs((tok.width ?? 1) - sizeIn) > 0.02 || Math.abs((tok.height ?? 1) - sizeIn) > 0.02) {
+              patch.width = sizeIn;
+              patch.height = sizeIn;
+              dirty = true;
+            }
+            if ((tok.displayBars ?? 0) !== (CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0)) {
+              patch.displayBars = CONST.TOKEN_DISPLAY_MODES?.NONE ?? 0;
+              dirty = true;
+            }
+            if (dirty) updates.push(patch);
+          }
+          continue;
+        }
+        if (actor.type !== "objective" && actor.type !== "terrain") continue;
         const patch = { _id: tok.id };
         let dirty = false;
         if (isLegacyTex(tok.texture?.src)) {
