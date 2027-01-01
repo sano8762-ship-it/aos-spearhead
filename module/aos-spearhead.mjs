@@ -383,6 +383,18 @@ Hooks.on("aosTableChanged", () => {
   BattleTrackerApp.refreshIfOpen();
 });
 
+// Enforce permanent z-order layering: Objectives (-1000) < Terrain (-500) < Units (>= 0)
+Hooks.on("preCreateToken", (tokenDoc) => {
+  const type = tokenDoc.actor?.type;
+  if (type === "objective") {
+    tokenDoc.updateSource({ sort: -1000, elevation: -10 });
+  } else if (type === "terrain") {
+    tokenDoc.updateSource({ sort: -500, elevation: -5 });
+  } else if (type === "unit" && (tokenDoc.sort ?? 0) < 0) {
+    tokenDoc.updateSource({ sort: 0, elevation: Math.max(0, tokenDoc.elevation ?? 0) });
+  }
+});
+
 /* -------------------------------------------- */
 /*  Ready Hook & Socket Listener                */
 /* -------------------------------------------- */
@@ -432,13 +444,26 @@ Hooks.once("ready", async () => {
       for (const tok of scene.tokens ?? []) {
         const actor = tok.actor;
         if (!actor || (actor.type !== "objective" && actor.type !== "terrain")) continue;
+        const patch = { _id: tok.id };
+        let dirty = false;
         if (isLegacyTex(tok.texture?.src)) {
-          const targetTex =
+          patch["texture.src"] =
             actor.type === "objective"
               ? objTex
               : pickTerrainTex(tok.name || actor.name, actor.system?.sizeCategory);
-          updates.push({ _id: tok.id, "texture.src": targetTex });
+          dirty = true;
         }
+        const wantSort = actor.type === "objective" ? -1000 : -500;
+        const wantElev = actor.type === "objective" ? -10 : -5;
+        if ((tok.sort ?? 0) !== wantSort) {
+          patch.sort = wantSort;
+          dirty = true;
+        }
+        if ((tok.elevation ?? 0) !== wantElev) {
+          patch.elevation = wantElev;
+          dirty = true;
+        }
+        if (dirty) updates.push(patch);
       }
       if (updates.length) {
         await scene.updateEmbeddedDocuments("Token", updates);

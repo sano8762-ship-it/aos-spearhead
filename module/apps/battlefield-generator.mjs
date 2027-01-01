@@ -465,6 +465,8 @@ export class BattlefieldGenerator {
         y: Math.round(spec.yIn * ppi - objRadiusPx),
         displayName: CONST.TOKEN_DISPLAY_MODES.ALWAYS,
         disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL,
+        sort: -1000,
+        elevation: -10,
         locked: true
       });
     }
@@ -536,7 +538,9 @@ export class BattlefieldGenerator {
           x: Math.round(ts.xIn * ppi - (ts.w * ppi) / 2),
           y: Math.round(ts.yIn * ppi - (ts.h * ppi) / 2),
           displayName: CONST.TOKEN_DISPLAY_MODES.HOVER,
-          disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL
+          disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL,
+          sort: -500,
+          elevation: -5
         });
       }
     }
