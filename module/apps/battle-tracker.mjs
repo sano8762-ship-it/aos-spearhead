@@ -920,17 +920,30 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   static buildRollOffCardHtml(state, ro = {}) {
     const round = ro.round ?? state?.round ?? 1;
     const isR1 = round === 1;
-    const tid = ro.tableId || null;
+    const tid = ro.tableId || TableManager.getUserTableId() || null;
     const tbl = tid ? TableManager.getTable(tid) : null;
-    const seatAUser = tbl?.attackerUserId ? globalThis.game?.users?.get?.(tbl.attackerUserId) : null;
-    const seatBUser = tbl?.defenderUserId ? globalThis.game?.users?.get?.(tbl.defenderUserId) : null;
+    const seatAUid = tbl?.attackerUserId || state?.sides?.attacker?.userId || "";
+    const seatBUid = tbl?.defenderUserId || state?.sides?.defender?.userId || "";
+    const seatAUser = seatAUid ? globalThis.game?.users?.get?.(seatAUid) : null;
+    const seatBUser = seatBUid ? globalThis.game?.users?.get?.(seatBUid) : null;
+
+    const seatAName = seatAUser?.name || "";
+    const seatBName = seatBUser?.name || "";
 
     const atkLabel = isR1
-      ? foundry.utils.escapeHTML(seatAUser?.name ? `玩家 1：${seatAUser.name}` : "玩家 1 (Player 1)")
-      : foundry.utils.escapeHTML(state?.sides?.attacker?.label || "進攻方 Attacker");
+      ? foundry.utils.escapeHTML(seatAName || "玩家 1")
+      : foundry.utils.escapeHTML(
+          seatAName
+            ? `${state?.sides?.attacker?.label || "進攻方"} · ${seatAName}`
+            : state?.sides?.attacker?.label || "進攻方 Attacker"
+        );
     const defLabel = isR1
-      ? foundry.utils.escapeHTML(seatBUser?.name ? `玩家 2：${seatBUser.name}` : "玩家 2 (Player 2)")
-      : foundry.utils.escapeHTML(state?.sides?.defender?.label || "防守方 Defender");
+      ? foundry.utils.escapeHTML(seatBName || "玩家 2")
+      : foundry.utils.escapeHTML(
+          seatBName
+            ? `${state?.sides?.defender?.label || "防守方"} · ${seatBName}`
+            : state?.sides?.defender?.label || "防守方 Defender"
+        );
 
     const hasAtk = Number.isFinite(ro.attacker);
     const hasDef = Number.isFinite(ro.defender);
@@ -945,24 +958,40 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const isGM = Boolean(globalThis.game?.user?.isGM);
     const curRolledAtk = Boolean(curUid && ro.attackerUserId && ro.attackerUserId === curUid);
     const curRolledDef = Boolean(curUid && ro.defenderUserId && ro.defenderUserId === curUid);
-    const lockAtkBtn = !isGM && curRolledDef;
-    const lockDefBtn = !isGM && curRolledAtk;
+    const lockAtkBtn =
+      !isGM && (curRolledDef || (seatAUid && curUid && seatAUid !== curUid));
+    const lockDefBtn =
+      !isGM && (curRolledAtk || (seatBUid && curUid && seatBUid !== curUid));
+
+    const atkBtnText = seatAName ? `${foundry.utils.escapeHTML(seatAName)} 點這裡擲 1D6` : `擲 1D6（${atkLabel}）`;
+    const defBtnText = seatBName ? `${foundry.utils.escapeHTML(seatBName)} 點這裡擲 1D6` : `擲 1D6（${defLabel}）`;
+    const atkLockTitle = seatAUid && curUid && seatAUid !== curUid
+      ? `這是 ${foundry.utils.escapeHTML(seatAName)} 的按鈕，請點你自己的`
+      : "你已擲過另一邊，請由另一位玩家擲骰";
+    const defLockTitle = seatBUid && curUid && seatBUid !== curUid
+      ? `這是 ${foundry.utils.escapeHTML(seatBName)} 的按鈕，請點你自己的`
+      : "你已擲過另一邊，請由另一位玩家擲骰";
 
     const atkControl = hasAtk
       ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.attacker}</span>${ro.attackerRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.attackerRoller)})</small>` : ""}`
-      : `<button type="button" class="aos-chat-btn primary" data-aos-rolloff="attacker" ${lockAtkBtn ? 'disabled title="你已擲過另一邊，請由另一位玩家擲骰"' : ""}><i class="fa-solid fa-dice-d6"></i> ${atkLabel}擲 1D6</button>`;
+      : `<button type="button" class="aos-chat-btn primary" data-aos-rolloff="attacker" ${lockAtkBtn ? `disabled title="${atkLockTitle}"` : ""}><i class="fa-solid fa-dice-d6"></i> ${atkBtnText}</button>`;
 
     const defControl = hasDef
       ? `<span class="die-pip hit" style="font-size:15px;padding:2px 10px;">${ro.defender}</span>${ro.defenderRoller ? `<small style="opacity:0.8;margin-left:4px;">(${foundry.utils.escapeHTML(ro.defenderRoller)})</small>` : ""}`
-      : `<button type="button" class="aos-chat-btn danger" data-aos-rolloff="defender" ${lockDefBtn ? 'disabled title="你已擲過另一邊，請由另一位玩家擲骰"' : ""}><i class="fa-solid fa-dice-d6"></i> ${defLabel}擲 1D6</button>`;
+      : `<button type="button" class="aos-chat-btn danger" data-aos-rolloff="defender" ${lockDefBtn ? `disabled title="${defLockTitle}"` : ""}><i class="fa-solid fa-dice-d6"></i> ${defBtnText}</button>`;
+
+    const bothNamedPrompt =
+      seatAName && seatBName
+        ? `請 ${foundry.utils.escapeHTML(seatAName)} 與 ${foundry.utils.escapeHTML(seatBName)} 各點自己的按鈕！`
+        : "請兩位玩家各點一顆擲 1D6（贏家選攻守）！";
 
     const headerTitle = resolved
       ? isR1
         ? `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】→ 決定攻守方`
         : `<i class="fa-solid fa-trophy"></i> 拼點贏家：【${winnerLabel}】`
       : isR1
-        ? `<i class="fa-solid fa-dice"></i> 請兩位玩家各點一顆擲 1D6（贏家選攻守）！`
-        : `<i class="fa-solid fa-dice"></i> 請雙方玩家各點擊擲出 1D6！`;
+        ? `<i class="fa-solid fa-dice"></i> ${bothNamedPrompt}`
+        : `<i class="fa-solid fa-dice"></i> 請雙方玩家各點擊自己的按鈕擲出 1D6！`;
 
     const tieNotice = ro.tieNotice
       ? `<p class="aos-damage-alert" style="margin:6px 0 0;font-size:12px;">${ro.tieNotice}</p>`
@@ -1023,8 +1052,19 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         const curUid = curUser?.id || "";
         const isGM = Boolean(curUser?.isGM);
 
-        // Enforce one roll per player (non-GM cannot roll both sides)
+        // Enforce seat assignment & one roll per player (non-GM cannot roll the opponent's button or both sides)
         if (!isGM && (act === "attacker" || act === "defender")) {
+          const tid = ro.tableId || TableManager.getUserTableId() || null;
+          const tbl = tid ? TableManager.getTable(tid) : null;
+          const state = tid ? BattleTrackerApp.getState(tid) : null;
+          const seatUid = act === "attacker"
+            ? tbl?.attackerUserId || state?.sides?.attacker?.userId || ""
+            : tbl?.defenderUserId || state?.sides?.defender?.userId || "";
+          if (seatUid && curUid && seatUid !== curUid) {
+            const ownerName = globalThis.game?.users?.get?.(seatUid)?.name || "對手";
+            globalThis.ui?.notifications?.warn?.(`這是【${ownerName}】的擲骰按鈕，請點擊你自己的！`);
+            return;
+          }
           const otherUid = act === "attacker" ? ro.defenderUserId : ro.attackerUserId;
           if (otherUid && curUid && otherUid === curUid) {
             globalThis.ui?.notifications?.warn?.("你已經擲過另一邊了！請由另一位玩家點擊擲骰。");
