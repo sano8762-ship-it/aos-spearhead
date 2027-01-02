@@ -46,6 +46,7 @@ export class OpponentApp extends ApplicationV2 {
       next: OpponentApp.#onNext,
       confirm: OpponentApp.#onConfirm,
       runPhase: OpponentApp.#onRunPhase,
+      autoTurn: OpponentApp.#onAutoTurn,
       skip: OpponentApp.#onSkip,
       undo: OpponentApp.#onUndo,
       nextPhase: OpponentApp.#onNextPhase,
@@ -56,9 +57,25 @@ export class OpponentApp extends ApplicationV2 {
   };
 
   static #instance = null;
+  static #hookBound = false;
+
+  static #bindSyncHook() {
+    if (OpponentApp.#hookBound) return;
+    OpponentApp.#hookBound = true;
+    Hooks.on("updateSetting", (setting) => {
+      const key = setting?.key || "";
+      if (key !== `${SYSTEM_ID}.battleStatesByTable` && key !== `${SYSTEM_ID}.battleState`) return;
+      const app = OpponentApp.#instance;
+      if (!app || !app.rendered || app.#busy) return;
+      app.plan = null;
+      app.#clearPreview();
+      app.next();
+    });
+  }
 
   static open() {
     if (!game.user.isGM) return ui.notifications.warn("電腦對手只能由 GM 操作。");
+    OpponentApp.#bindSyncHook();
     OpponentApp.#instance ??= new OpponentApp();
     OpponentApp.#instance.render({ force: true });
     return OpponentApp.#instance;
@@ -112,7 +129,11 @@ export class OpponentApp extends ApplicationV2 {
   #context() {
     const scene = canvas.scene;
     if (!canvas.ready || !scene) return null;
-    const tableId = TableManager.getTableIdForScene(scene.id);
+    const tableId =
+      TableManager.getTableIdForScene(scene.id) ||
+      BattleTrackerApp.instance?.getActiveTableId?.() ||
+      TableManager.getUserTableId?.() ||
+      "table-1";
     const state = BattleTrackerApp.getState(tableId);
     const phase = TURN_PHASES[state.phaseIndex ?? 0];
     const units = this.#units();
@@ -639,6 +660,52 @@ export class OpponentApp extends ApplicationV2 {
     }
   }
 
+  /**
+   * One-click full AI turn: executes startOfTurn -> hero -> movement -> shooting -> charge
+   * and stops cleanly at Combat (where alternating activations begin with the player).
+   */
+  async autoTurn() {
+    if (this.#busy) return;
+    const init = this.#context();
+    if (!init || init.deploying) {
+      return this.runPhase();
+    }
+    if (init.state.activeSide !== init.side) {
+      ui.notifications.warn("目前不是電腦的回合！請確認「電腦陣營」與對戰追蹤面板的行動方一致。");
+      return;
+    }
+    const autoOrder = new Set(["startOfTurn", "hero", "movement", "shooting", "charge"]);
+    this.#busy = true;
+    let totalSteps = 0;
+    try {
+      for (let guard = 0; guard < 40; guard++) {
+        const ctx = this.#context();
+        if (!ctx || ctx.deploying || ctx.state.activeSide !== ctx.side) break;
+        if (!autoOrder.has(ctx.phase.id)) {
+          this.message = ctx.phase.id === "combat"
+            ? `已自動完成前段（共執行 ${totalSteps} 個動作）並進入近戰階段！請與玩家交替啟動近戰。`
+            : `已自動完成本回合（共執行 ${totalSteps} 個動作）。`;
+          break;
+        }
+        await this.#settle();
+        const fresh = this.#computePlan();
+        if (fresh.plan) {
+          const plan = { ...fresh.plan, unitId: fresh.unitId };
+          await this.#execute(plan);
+          this.#done.set(plan.unitId, plan.objectiveId ?? null);
+          totalSteps++;
+        } else {
+          await BattleTrackerApp.nextPhase(ctx.tableId);
+        }
+      }
+      this.plan = null;
+      this.#clearPreview();
+    } finally {
+      this.#busy = false;
+      this.render();
+    }
+  }
+
   async skip() {
     if (!this.plan) return;
     this.#done.set(this.plan.unitId, this.plan.objectiveId ?? null);
@@ -817,11 +884,17 @@ export class OpponentApp extends ApplicationV2 {
       )
     ].join("");
     const profileTip = activeProfile.reminderText?.(ctx) || "";
+    const activeSideZh = ctx?.state?.activeSide === "attacker" ? "進攻方" : "防守方";
+    const aiSideZh = ctx?.side === "attacker" ? "進攻方" : "防守方";
+    const isAiTurn = ctx && ctx.state.activeSide === ctx.side;
     const phaseBanner = ctx
-      ? `<div style="font-size:12px;opacity:.85;margin-bottom:6px;">
+      ? `<div style="font-size:12px;opacity:.92;margin-bottom:6px;line-height:1.4;">
            第 <strong>${ctx.state.round}</strong> 輪 · 回合 ${ctx.state.turnInRound} ·
            <strong>${ctx.deploying ? "部署階段" : esc(ctx.phase.short)}</strong>
-           （${ctx.state.activeSide === ctx.side ? "電腦回合" : "玩家回合"}）
+           ${isAiTurn
+             ? `<span style="color:#4ade80;font-weight:700;">（電腦回合）</span>`
+             : `<span style="opacity:.75;">（玩家回合）</span>`}
+           <div style="font-size:11px;opacity:.72;">行動方：${activeSideZh} ｜ 電腦：${aiSideZh} ｜ 桌次：${esc(ctx.tableId)}</div>
          </div>`
       : "";
     const plan = this.plan;
@@ -840,6 +913,8 @@ export class OpponentApp extends ApplicationV2 {
     const hints = this.#hints()
       .map((h) => `<li><strong>${esc(h.name)}</strong>${h.text ? `：${esc(h.text)}` : ""}</li>`)
       .join("");
+    const canRunPhase = ctx && (ctx.deploying || (isAiTurn && ["hero", "movement", "shooting", "charge"].includes(ctx.phase.id)));
+    const canAutoTurn = ctx && !ctx.deploying && isAiTurn && ["startOfTurn", "hero", "movement", "shooting", "charge"].includes(ctx.phase.id);
     const quickBar = ctx && !ctx.deploying
       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,.35);">
            ${ctx.phase.id === "startOfTurn" && ctx.state.turnInRound === 1 ? button("startRound", "輪次開場擲骰／抽牌") : ""}
@@ -857,7 +932,8 @@ export class OpponentApp extends ApplicationV2 {
       ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
-        ${ctx && (ctx.deploying || (ctx.state.activeSide === ctx.side && ["hero", "movement", "shooting", "charge"].includes(ctx.phase.id))) ? button("runPhase", "一鍵執行本階段", !ctx.units.length) : ""}
+        ${canRunPhase ? button("runPhase", "一鍵執行本階段", !ctx.units.length) : ""}
+        ${canAutoTurn ? button("autoTurn", "▶ 自動執行電腦回合", !ctx.units.length) : ""}
         ${button("undo", "退回上一步", !this.history.length)}
       </div>
       ${quickBar}
@@ -874,8 +950,7 @@ export class OpponentApp extends ApplicationV2 {
       this.#done.clear();
       this.#turnKey = "";
       this.#clearPreview();
-      this.message = "按「下一步」讓電腦規劃。";
-      this.render();
+      this.next();
     });
     content.querySelector("select[name=aiSide]").addEventListener("change", (ev) => {
       this.sideOverride = ev.target.value || "auto";
@@ -883,8 +958,7 @@ export class OpponentApp extends ApplicationV2 {
       this.#done.clear();
       this.#turnKey = "";
       this.#clearPreview();
-      this.message = "已切換電腦陣營，按「下一步」重新規劃。";
-      this.render();
+      this.next();
     });
     content.querySelector("select[name=aiProfile]").addEventListener("change", (ev) => {
       this.profileOverride = ev.target.value || "auto";
@@ -892,8 +966,7 @@ export class OpponentApp extends ApplicationV2 {
       this.#done.clear();
       this.#turnKey = "";
       this.#clearPreview();
-      this.message = "已切換戰術 AI 設定檔，按「下一步」重新規劃。";
-      this.render();
+      this.next();
     });
   }
 
@@ -912,6 +985,9 @@ export class OpponentApp extends ApplicationV2 {
   }
   static #onRunPhase() {
     return this.runPhase();
+  }
+  static #onAutoTurn() {
+    return this.autoTurn();
   }
   static #onSkip() {
     return this.skip();
