@@ -9,7 +9,7 @@
 
 | 倉庫 | 本機路徑 | GitHub 位置 | 可見性 | 目前版本 | 最新 Commit | 說明 |
 | :--- | :--- | :--- | :---: | :---: | :---: | :--- |
-| **`aos-spearhead`** | `/home/antigravity/aos-spearhead` | `https://github.com/sano8762-ship-it/aos-spearhead` | Public (MIT) | **`v2.0.17`** | `2fe6bb8` | FVTT v14 先鋒戰棋系統本體（**不含任何 GW 版權美術或官方單位數據**） |
+| **`aos-spearhead`** | `/home/antigravity/aos-spearhead` | `https://github.com/sano8762-ship-it/aos-spearhead` | Public (MIT) | **`v2.1.0`** | 見標籤 `v2.1.0` | FVTT v14 先鋒戰棋系統本體（**不含任何 GW 版權美術或官方單位數據**） |
 | **`aos-spearhead-pack`** | `/home/antigravity/aos-spearhead-pack` | `https://github.com/sano8762-ship-it/aos-spearhead-pack` | **Private（必須維持私有）** | **`v3.2.3`** | `b1f704e` | 依 49 份官方 PDF 重建的 53 支先鋒軍資料包（繁體中文、211 單位、341 武器、641 技能卡、211/211 圖片齊全） |
 
 - **GitHub Releases（系統本體）**：`https://github.com/sano8762-ship-it/aos-spearhead/releases/tag/v2.0.17`
@@ -53,7 +53,7 @@
 | `module/canvas/deployment-validator.mjs` | 部署階段與增援（含 6 種特殊增援規則）合規檢核 |
 | `module/canvas/measurement.mjs` | 毫米轉英吋換算、邊緣對邊緣測距、目標點控制判定 |
 | `module/canvas/squad-drop.mjs` | 多模型單位拖曳上場時可選擇一次放置隻數 |
-| `module/ai/planner.mjs` / `opponent-app.mjs` | 電腦對手第一步（未發版）：GM 專用視窗（頂部列機器人按鈕 / `game.aosSpearhead.openOpponent()`），規則型規劃部署、移動、搶目標點，逐步確認、可退回；一個單位的所有模型一起部署（沿用整隊拖放隊形）、保持隊形移動（不轉向、不收窄）、一起退回；技能與手牌只提示；不撤退、不射擊、不衝鋒、不戰鬥、不處理增援 |
+| `module/ai/planner.mjs` / `opponent-app.mjs` | 電腦對手第一步（`v2.1.0` 起）：GM 專用視窗（頂部列機器人按鈕 / `game.aosSpearhead.openOpponent()`），規則型規劃部署、移動、搶目標點，逐步確認、可退回；一個單位的所有模型一起部署（沿用整隊拖放隊形）、保持隊形移動（不轉向、不收窄）、一起退回；技能與手牌只提示；不撤退、不射擊、不衝鋒、不戰鬥、不處理增援 |
 | `module/chat/chat-tabs.mjs` | 分桌聊天分頁（`本桌戰報` / `跨桌聊天` / `綜合` / GM `全桌`），已修正窄側邊欄裁切 |
 | `module/data/actor-models.mjs` / `item-models.mjs` | DataModels（注意單位底盤使用 `system.base.preset/widthMm/heightMm`） |
 | `module/documents/actor.mjs` / `item.mjs` | Actor/Item 文件方法（增援、武器結算、能力發動） |
@@ -68,6 +68,7 @@
 ## 4. 近期版本變更摘要（`v2.0.0` → `v2.0.17`）
 
 ### `aos-spearhead`
+- **`v2.1.0`**：受信玩家請求改走 `CONFIG.queries` 並重新驗證身分；公開戰場不再沿用私人物件；地形只有畫出來的形狀可點選；新增電腦對手第一步（部署、移動、搶目標點，整組模型一起行動）。
 - **`v2.0.17`** (`2fe6bb8`)：地形鎖定後**禁止點選與框選**（`AosToken#_canControl` / `_canDrag`），鎖定當下自動取消選取；GM 按住 `Alt` 仍可應急選取。
 - **`v2.0.16`** (`5adaf9e`)：正式啟用**單位與旋轉後 L 型/矩形地形的物理碰撞阻擋**（`findRayFirstTerrainCollision`，細步掃描＋8 次二分逼近，單位測試誤差 `< 0.1px`）；凹角空地不誤擋；`FLY`/`飛行` 與按住 `Alt` 可略過。
 - **`v2.0.15`** (`a1b280b`)：新增 `terrain-geometry.mjs`、於 `auras.mjs` 繪製精確旋轉 L 型/矩形外框（PIXI v7/v8 相容），並於拖曳時顯示距牆 `3"` 內的**掩蔽／遮蔽／不穩即時提示標籤**。

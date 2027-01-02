@@ -3,6 +3,8 @@
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
 ## [Unreleased]
+
+## [2.1.0] - 2027-01-02
 - Computer opponent, first step (`module/ai/`): a GM window (robot button in the top bar) plans deployment and movement toward objectives for one force, one unit at a time, with confirm and undo. It does not retreat, shoot, charge, fight or handle reinforcements.
 - Computer opponent: every model of a unit is set up, moved and undone together. Same-named units are numbered.
 - Trusted Player requests (private battlefield, private force import) now use `CONFIG.queries`, so the GM client identifies the requester from Foundry itself and re-checks their role.
