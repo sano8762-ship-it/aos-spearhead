@@ -1,4 +1,5 @@
 import { SYSTEM_ID } from "../constants.mjs";
+import { requestGM } from "../utils/player-actions.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -236,7 +237,7 @@ export class TableManager {
   }
 
   /**
-   * Update world `tablesConfig` (directly if GM, or via socket forwarding to active GM).
+   * Update world `tablesConfig` (directly if GM, or by asking the active GM).
    */
   static async updateConfig(mutator) {
     const next = foundry.utils.deepClone(TableManager.getConfig());
@@ -245,10 +246,7 @@ export class TableManager {
     if (game.user?.isGM) {
       await game.settings.set(SYSTEM_ID, "tablesConfig", next);
     } else {
-      game.socket?.emit(`system.${SYSTEM_ID}`, {
-        type: "updateTablesConfig",
-        config: next
-      });
+      await requestGM("updateTablesConfig", { config: next });
     }
   }
 

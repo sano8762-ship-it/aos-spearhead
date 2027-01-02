@@ -2,6 +2,7 @@ import {
   SYSTEM_ID,
   TURN_PHASES
 } from "../constants.mjs";
+import { requestGM } from "../utils/player-actions.mjs";
 import { measureObjectiveControl } from "../canvas/measurement.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { RulesJournalManager } from "./rules-journal.mjs";
@@ -245,11 +246,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
       all[resolvedTableId] = next;
       await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
     } else {
-      game.socket.emit(`system.${SYSTEM_ID}`, {
-        type: "updateTableBattleState",
-        tableId: resolvedTableId,
-        state: next
-      });
+      await requestGM("updateBattleState", { tableId: resolvedTableId, state: next });
     }
   }
 
@@ -1093,7 +1090,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             if (isGM || message.author?.id === curUid) {
               await BattleTrackerApp.applyRollOffResult(message, payload);
             } else {
-              globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
+              await requestGM("rollOffSubmit", payload);
             }
           } else if (act === "attacker" || act === "defender") {
             const r = await new foundry.dice.Roll("1d6").evaluate();
@@ -1111,7 +1108,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
             if (isGM || message.author?.id === curUid) {
               await BattleTrackerApp.applyRollOffResult(message, payload);
             } else {
-              globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, payload);
+              await requestGM("rollOffSubmit", payload);
               globalThis.ui?.notifications?.info?.(`你已擲出 ${r.total} 點，等待對手擲骰…`);
             }
           }
@@ -1974,6 +1971,19 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     });
   }
 
+  /** GM only: unlock every terrain token on a table's scene. */
+  static async unlockTerrainTokens(tableId) {
+    if (!game.user?.isGM) return;
+    const tbl = TableManager.getTable(tableId);
+    const scene =
+      (tbl?.sceneId && game.scenes?.get(tbl.sceneId)) ||
+      (String(tableId).startsWith("scene:") ? game.scenes?.get(String(tableId).slice(6)) : null);
+    const updates = (scene?.tokens?.contents ?? [])
+      .filter((t) => t.actor?.type === "terrain" && t.locked)
+      .map((t) => ({ _id: t.id, locked: false }));
+    if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
+  }
+
   static async lockTerrain(tableId = null, { requesterName = "" } = {}) {
     const tid = tableId || TableManager.getUserTableId();
     const state = BattleTrackerApp.getState(tid);
@@ -1984,14 +1994,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     const actorName = requesterName || globalThis.game?.user?.name || "玩家";
 
     if (!globalThis.game?.user?.isGM) {
-      globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, {
-        type: "lockTerrain",
-        tableId: tid,
-        requesterId: globalThis.game?.user?.id || "",
-        requesterName: actorName
-      });
-      globalThis.ui?.notifications?.info?.("已送出地形鎖定請求！");
-      return true;
+      return requestGM("lockTerrain", { tableId: tid });
     }
 
     await BattleTrackerApp.updateState((s) => {
@@ -2069,21 +2072,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
     }, tid);
 
     // Unlock terrain tokens for the next game's deployment phase
-    const scene =
-      (tbl?.sceneId && globalThis.game?.scenes?.get?.(tbl.sceneId)) ||
-      (String(tid).startsWith("scene:") ? globalThis.game?.scenes?.get?.(String(tid).slice(6)) : null) ||
-      null;
-    if (scene?.tokens && globalThis.game?.user?.isGM) {
-      const unlockUpdates = [];
-      for (const tok of scene.tokens) {
-        if (tok.actor?.type === "terrain" && tok.locked) {
-          unlockUpdates.push({ _id: tok.id, locked: false });
-        }
-      }
-      if (unlockUpdates.length) {
-        await scene.updateEmbeddedDocuments("Token", unlockUpdates);
-      }
-    }
+    await BattleTrackerApp.unlockTerrainTokens(tid);
 
     await BattleTrackerApp.resetUnitsForSide("all", { tableId: tid, resetRoundAbilities: true });
     ui.notifications.info(`已重置【${tbl?.name || tid}】戰局、解鎖地形、洗勻雙方 12 張戰術牌庫並重置本桌單位狀態！`);

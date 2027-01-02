@@ -1,4 +1,5 @@
 import { MM_PER_INCH, SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
+import { requestGM } from "../utils/player-actions.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { TableManager } from "./table-manager.mjs";
 import { show3DDice } from "../utils/integrations.mjs";
@@ -170,13 +171,7 @@ export class BattlefieldGenerator {
       return false;
     }
     if (!globalThis.game?.user?.isGM) {
-      globalThis.game?.socket?.emit?.(`system.${SYSTEM_ID}`, {
-        type: "switchSceneBoard",
-        boardId,
-        sceneId: targetScene.id
-      });
-      globalThis.ui?.notifications?.info?.("已送出場地底板更換請求給 GM！");
-      return true;
+      return requestGM("switchSceneBoard", { boardId, sceneId: targetScene.id });
     }
     const preset = BATTLEMAT_BOARDS.find((b) => b.id === boardId);
     let deployment = "horizontal";

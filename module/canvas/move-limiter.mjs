@@ -710,12 +710,18 @@ export class TokenMoveLimiter {
       TokenMoveLimiter.handlePreviewRefresh(orig, token);
     });
 
+    // A wall turns only when rotated on purpose, never to face the direction it was dragged
+    Hooks.on("preMoveToken", (tokenDoc, movement) => {
+      if (tokenDoc.actor?.type === "terrain") movement.autoRotate = false;
+    });
+
     // Hard Document-level Movement Clamp (`preUpdateToken`)
     Hooks.on("preUpdateToken", (tokenDoc, changed, options, userId) => {
       if (userId && globalThis.game?.user?.id && userId !== game.user.id) return;
-      if (options?.aosBypassMoveLimit) return;
-
       const actor = tokenDoc.actor;
+      // Alt skips unit movement limits only; terrain keeps its deployment-phase and lock checks
+      if (options?.aosBypassMoveLimit && actor?.type !== "terrain") return;
+
       const hasTransform =
         changed.x !== undefined || changed.y !== undefined || changed.rotation !== undefined;
       if (!hasTransform) return;

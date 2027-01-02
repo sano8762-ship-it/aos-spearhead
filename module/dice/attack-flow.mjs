@@ -1,4 +1,5 @@
 import { SYSTEM_ID } from "../constants.mjs";
+import { requestGM } from "../utils/player-actions.mjs";
 import { measureEdgeToEdgeInches } from "../canvas/measurement.mjs";
 
 const { DialogV2 } = foundry.applications.api;
@@ -67,7 +68,7 @@ async function evaluateRepeatedDamage(damageExpr, count, bonusPerHit = 0) {
 }
 
 /**
- * Mark a chat card as resolved (persisted if author/GM, plus local session set & socket sync).
+ * Mark a chat card as resolved (persisted if author/GM, plus local session set & GM request).
  */
 async function checkAndMarkCardResolved(message, rootEl, actionLabel = "結算") {
   const alreadyResolved =
@@ -90,10 +91,7 @@ async function checkAndMarkCardResolved(message, rootEl, actionLabel = "結算")
   if (game.user?.isGM || message.isAuthor) {
     await message.update({ [`flags.${SYSTEM_ID}.resolved`]: true });
   } else {
-    game.socket?.emit(`system.${SYSTEM_ID}`, {
-      type: "markChatCardResolved",
-      messageId: message.id
-    });
+    await requestGM("markChatCardResolved", { messageId: message.id });
   }
   return true;
 }

@@ -148,7 +148,7 @@ export class DeploymentOverlay {
         scene.name?.includes("先鋒") ||
         scene.name?.includes("Spearhead") ||
         Math.abs(widthIn - SPEARHEAD_BOARD.widthInches) < 1.5 ||
-        Boolean(TableManager.getTableForScene(scene.id));
+        Boolean(TableManager.getBoundTableIdForScene(scene.id));
       if (!isSpearheadScene) return;
 
       const tid = TableManager.getUserTableId();

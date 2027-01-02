@@ -34,6 +34,7 @@ import {
 import { RoundPhaseHud } from "./apps/round-hud.mjs";
 import { TabbedChatManager } from "./chat/chat-tabs.mjs";
 import { registerTrustedQueries } from "./utils/trusted-actions.mjs";
+import { registerPlayerQueries } from "./utils/player-actions.mjs";
 
 /**
  * Ensure common comparison Handlebars helpers exist across all Foundry VTT v14 configurations.
@@ -210,6 +211,7 @@ Hooks.once("init", () => {
   TabbedChatManager.registerHooks();
   RoundPhaseHud.registerHooks();
   registerTrustedQueries();
+  registerPlayerQueries();
 
   // Auto-highlight keywords in Rules Journals & Chat rule cards (Twist, Tactic, Abilities, etc.)
   const decorateJournal = (_app, html) => {
@@ -585,48 +587,6 @@ Hooks.once("ready", async () => {
 
   // Let any enabled companion content modules register their data packs & write expansion Journals
   Hooks.callAll("aosSpearheadReady", game.aosSpearhead);
-
-  // Multiplayer non-GM Table, BattleTracker & Chat Resolution updates forwarded to active GM
-  game.socket?.on(`system.${SYSTEM_ID}`, async (payload) => {
-    if (!game.user.isActiveGM) return;
-    if (payload?.type === "updateTablesConfig" && payload.config) {
-      await game.settings.set(SYSTEM_ID, "tablesConfig", payload.config);
-    } else if (payload?.type === "updateTableBattleState" && payload.tableId && payload.state) {
-      const all = foundry.utils.deepClone(
-        game.settings.get(SYSTEM_ID, "battleStatesByTable") || {}
-      );
-      all[payload.tableId] = payload.state;
-      await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
-    } else if (payload?.type === "updateBattleState" && payload.state) {
-      const all = foundry.utils.deepClone(
-        game.settings.get(SYSTEM_ID, "battleStatesByTable") || {}
-      );
-      all["table-1"] = payload.state;
-      await game.settings.set(SYSTEM_ID, "battleStatesByTable", all);
-    } else if (payload?.type === "markChatCardResolved" && payload.messageId) {
-      const msg = game.messages?.get(payload.messageId);
-      if (msg && !msg.flags?.[SYSTEM_ID]?.resolved) {
-        await msg.update({ [`flags.${SYSTEM_ID}.resolved`]: true });
-      }
-    } else if (payload?.type === "switchSceneBoard" && payload.boardId) {
-      const sc =
-        (payload.sceneId && game.scenes?.get(payload.sceneId)) ||
-        canvas?.scene ||
-        null;
-      if (sc) {
-        await BattlefieldGenerator.switchCurrentSceneBoard(payload.boardId, { scene: sc });
-      }
-    } else if (payload?.type === "rollOffSubmit" && payload.messageId) {
-      const msg = game.messages?.get(payload.messageId);
-      if (msg) {
-        await BattleTrackerApp.applyRollOffResult(msg, payload);
-      }
-    } else if (payload?.type === "lockTerrain" && payload.tableId) {
-      await BattleTrackerApp.lockTerrain(payload.tableId, {
-        requesterName: payload.requesterName || ""
-      });
-    }
-  });
 
   // Post a helpful one-time Quickstart Card in a brand-new empty World
   if (game.user.isGM && game.actors.size === 0 && game.messages.size === 0) {
