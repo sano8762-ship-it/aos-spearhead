@@ -1906,6 +1906,15 @@ export function createAosTokenClass(BaseTokenClass) {
       this.hitArea = new PIXI.Polygon(
         getTerrainWorldPolygon(this.document).flatMap((p) => [p.x - x, p.y - y])
       );
+      if (this.border) this.border.visible = false;
+    }
+
+    /** @override */
+    _refreshBorder() {
+      super._refreshBorder?.();
+      if (this.actor?.type === "terrain" && this.border) {
+        this.border.visible = false;
+      }
     }
 
     _isLockedTerrain() {

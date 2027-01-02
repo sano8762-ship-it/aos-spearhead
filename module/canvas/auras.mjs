@@ -153,9 +153,15 @@ export class TokenAuras {
       const flat = [];
       for (const p of polyPts) flat.push(p.x, p.y);
       const isSelected = Boolean(token.controlled || token.hover);
-      const strokeColor = actor.system?.obscuring ? 0xf59e0b : 0xc8c0a0;
-      const strokeAlpha = isSelected ? 0.85 : 0.42;
-      const fillAlpha = isSelected ? 0.14 : 0.06;
+      const strokeColor = token.controlled
+        ? 0xf97316
+        : token.hover
+          ? 0xfbbf24
+          : actor.system?.obscuring
+            ? 0xf59e0b
+            : 0xc8c0a0;
+      const strokeAlpha = token.controlled ? 0.95 : token.hover ? 0.8 : 0.42;
+      const fillAlpha = token.controlled ? 0.18 : token.hover ? 0.12 : 0.06;
 
       if (flat.length >= 6) {
         if (typeof g.lineStyle === "function") {
