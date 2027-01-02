@@ -292,6 +292,8 @@ export async function applyStatusMarker(actor, statusId, { sourceName = "", coun
       name: label,
       img: def.img,
       statuses: [statusId],
+      disabled: false,
+      showIcon: globalThis.CONST?.ACTIVE_EFFECT_SHOW_ICON?.ALWAYS ?? 2,
       description: sourceName ? `來源技能：${sourceName}` : def.name,
       flags: {
         [SYSTEM_ID]: {

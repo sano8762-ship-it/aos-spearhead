@@ -37,10 +37,32 @@ export class TokenAuras {
       }
     });
 
+    const refreshEffectActor = (effect) => {
+      if (!globalThis.canvas?.ready) return;
+      const actor = effect?.parent;
+      if (!actor) return;
+      for (const t of canvas.tokens.placeables) {
+        if (t.actor === actor || t.actor?.id === actor.id || t.document?.actorId === actor.id) {
+          try {
+            TokenAuras.drawStatusBadges(t);
+          } catch (err) {
+            console.warn(`${SYSTEM_ID} | Error refreshing status badge:`, err);
+          }
+        }
+      }
+    };
+    Hooks.on("createActiveEffect", refreshEffectActor);
+    Hooks.on("updateActiveEffect", refreshEffectActor);
+    Hooks.on("deleteActiveEffect", refreshEffectActor);
+
     Hooks.on("destroyToken", (token) => {
       if (token._aosAuraContainer) {
         token._aosAuraContainer.destroy({ children: true });
         token._aosAuraContainer = null;
+      }
+      if (token._aosStatusContainer) {
+        token._aosStatusContainer.destroy({ children: true });
+        token._aosStatusContainer = null;
       }
     });
   }
@@ -57,8 +79,104 @@ export class TokenAuras {
     );
   }
 
+  static drawStatusBadges(token) {
+    if (!token || !token.actor || token.isPreview || typeof PIXI === "undefined") return;
+
+    const actor = token.actor;
+    const markers = [];
+    for (const ef of actor.effects || []) {
+      if (ef.disabled) continue;
+      const isMarker =
+        Boolean(ef.getFlag?.(SYSTEM_ID, "isSpearheadMarker")) ||
+        Array.from(ef.statuses || []).some((s) => String(s).startsWith("aos-"));
+      if (!isMarker) continue;
+      const count = Number(ef.getFlag?.(SYSTEM_ID, "markerCount")) || 1;
+      const rawName = String(ef.name || "狀態").replace(/\s*\([^)]*\)\s*/g, " ").trim();
+      const shortName = rawName.includes("×") ? rawName : count > 1 ? `${rawName} ×${count}` : rawName;
+      markers.push({
+        id: ef.getFlag?.(SYSTEM_ID, "markerId") || "",
+        label: shortName
+      });
+    }
+
+    if (!markers.length) {
+      if (token._aosStatusContainer && !token._aosStatusContainer.destroyed) {
+        token._aosStatusContainer.removeChildren().forEach((c) => c.destroy?.({ children: true }));
+      }
+      return;
+    }
+
+    if (!token._aosStatusContainer || token._aosStatusContainer.destroyed) {
+      const c = new PIXI.Container();
+      c.eventMode = "none";
+      c.interactiveChildren = false;
+      c.zIndex = 200;
+      token.addChild(c);
+      token._aosStatusContainer = c;
+    } else {
+      token._aosStatusContainer.removeChildren().forEach((c) => c.destroy?.({ children: true }));
+      // Keep on top of mesh
+      if (token.children && token.children[token.children.length - 1] !== token._aosStatusContainer) {
+        token.addChild(token._aosStatusContainer);
+      }
+    }
+
+    const container = token._aosStatusContainer;
+    const wPx = token.w || 100;
+    const cx = wPx / 2;
+    const badgeColor = (id) => {
+      if (id === "aos-grudge-mark") return { bg: 0x1d4ed8, border: 0x93c5fd, text: "#eff6ff" };
+      if (id === "aos-grudged" || id === "aos-strike-last" || id === "aos-quarry") {
+        return { bg: 0x991b1b, border: 0xfca5a5, text: "#fef2f2" };
+      }
+      if (id === "aos-strike-first" || id === "aos-ward-5") {
+        return { bg: 0x166534, border: 0x86efac, text: "#f0fdf4" };
+      }
+      return { bg: 0x78350f, border: 0xfcd34d, text: "#fef3c7" };
+    };
+
+    const fontSize = Math.max(11, Math.min(18, Math.round(wPx * 0.12)));
+    let curY = -Math.round(fontSize * 0.9);
+    for (const m of markers) {
+      const pal = badgeColor(m.id);
+      const style = new PIXI.TextStyle({
+        fontFamily: "Noto Sans TC, Signika, sans-serif",
+        fontSize,
+        fontWeight: "bold",
+        fill: pal.text,
+        stroke: "#0f172a",
+        strokeThickness: 3
+      });
+      const txt = new PIXI.Text(m.label, style);
+      txt.anchor?.set?.(0.5, 0.5);
+      const padX = Math.max(6, Math.round(fontSize * 0.55));
+      const padY = Math.max(3, Math.round(fontSize * 0.28));
+      const bw = (txt.width || m.label.length * fontSize * 0.7) + padX * 2;
+      const bh = (txt.height || fontSize + 4) + padY * 2;
+      const bg = new PIXI.Graphics();
+      if (typeof bg.beginFill === "function") {
+        bg.lineStyle(2, pal.border, 0.95);
+        bg.beginFill(pal.bg, 0.92);
+        bg.drawRoundedRect(-bw / 2, -bh / 2, bw, bh, Math.round(bh / 2));
+        bg.endFill();
+      } else if (typeof bg.roundRect === "function") {
+        bg.roundRect(-bw / 2, -bh / 2, bw, bh, Math.round(bh / 2));
+        bg.fill({ color: pal.bg, alpha: 0.92 });
+        bg.stroke({ width: 2, color: pal.border, alpha: 0.95 });
+      }
+      const pill = new PIXI.Container();
+      pill.addChild(bg);
+      pill.addChild(txt);
+      pill.position.set(cx, curY);
+      container.addChild(pill);
+      curY -= bh + 4;
+    }
+  }
+
   static drawTokenAuras(token) {
     if (!token || !token.actor || token.isPreview) return;
+
+    TokenAuras.drawStatusBadges(token);
 
     if (!token._aosAuraContainer || token._aosAuraContainer.destroyed) {
       const container = new PIXI.Container();
