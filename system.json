@@ -2,7 +2,7 @@
   "id": "aos-spearhead",
   "title": "先鋒戰棋系統 (Spearhead Skirmish Wargame System)",
   "description": "專為 Foundry VTT v14 打造的奇幻微縮模型先鋒戰棋規則系統。支援單位卷軸卡 (Unit Sheet)、命中/造傷/穿甲豁免/守護自動結算、圓形與橢圓底盤毫米轉英吋換算、拖曳移動力上限鎖定與極限距離虛影提示、3\" 近戰光環與 6\" 印刷目標點圓盤、30\"×22.4\" 無網格戰場一鍵生成、頂部常駐輪次與七大階段導覽列、每輪開始一鍵擲骰與抽牌自動化、多桌對戰擲骰技能隔離與跨桌文字聊天分頁系統，以及模組化資料包擴充介面。本系統僅含先鋒軍通用桌面戰棋機制，不含任何第三方版權背景與官方單位文本。",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "type": "system",
   "compatibility": {
     "minimum": "14",
@@ -16,7 +16,7 @@
   ],
   "url": "https://github.com/sano8762-ship-it/aos-spearhead",
   "manifest": "https://raw.githubusercontent.com/sano8762-ship-it/aos-spearhead/main/system.json",
-  "download": "https://github.com/sano8762-ship-it/aos-spearhead/archive/refs/tags/v2.4.0.zip",
+  "download": "https://github.com/sano8762-ship-it/aos-spearhead/archive/refs/tags/v2.4.1.zip",
   "license": "LICENSE",
   "readme": "README.md",
   "esmodules": [

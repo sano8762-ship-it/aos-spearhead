@@ -161,7 +161,7 @@ export class OpponentApp extends ApplicationV2 {
     // 1. Deployment Phase (role-ordered per active tactical AI profile)
     if (ctx.deploying) {
       for (const actor of sortForDeployment(units, profile)) {
-        if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
+        if (this.#done.has(actor.id)) continue;
         const docs = squadTokens(scene, actor.id);
         if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
         const plan = planDeployment(scene, actor, docs, labelOf(actor), state.deployment, claimed(), side, profile);
