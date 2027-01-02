@@ -510,12 +510,27 @@ export class BattlefieldGenerator {
     }
 
     if (spawnTerrain) {
-      const terrainSpecs = [
-        { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.1, h: 1.6, xIn: 11.2, yIn: 6.0, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.1, h: 1.25, xIn: 19.6, yIn: 6.2, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
-        { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.1, h: 1.6, xIn: 18.8, yIn: 16.4, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
-        { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.1, h: 1.25, xIn: 10.4, yIn: 16.2, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
-      ];
+      const terrainSpecs =
+        deployment === "horizontal"
+          ? mapVisualRealm === "ghyran"
+            ? [
+                { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.1, h: 1.6, xIn: 7.2, yIn: 14.0, rot: 90, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+                { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.1, h: 1.25, xIn: 3.2, yIn: 5.2, rot: 90, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+                { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.1, h: 1.6, xIn: 22.8, yIn: 8.4, rot: 270, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+                { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.1, h: 1.25, xIn: 26.8, yIn: 17.2, rot: 270, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
+              ]
+            : [
+                { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.1, h: 1.6, xIn: 5.8, yIn: 11.2, rot: 90, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+                { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.1, h: 1.25, xIn: 8.1, yIn: 4.8, rot: 90, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+                { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.1, h: 1.6, xIn: 24.2, yIn: 11.2, rot: 270, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+                { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.1, h: 1.25, xIn: 21.9, yIn: 17.6, rot: 270, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
+              ]
+          : [
+              { name: "大型 L 型地形 (防守方 Large Terrain)", sizeCategory: "large", ownerSide: "defender", w: 6.1, h: 1.6, xIn: 11.2, yIn: 6.0, rot: 0, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+              { name: "小型地形 (防守方 Small Terrain)", sizeCategory: "small", ownerSide: "defender", w: 3.1, h: 1.25, xIn: 19.6, yIn: 6.2, rot: 0, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture },
+              { name: "大型 L 型地形 (進攻方 Large Terrain)", sizeCategory: "large", ownerSide: "attacker", w: 6.1, h: 1.6, xIn: 18.8, yIn: 16.4, rot: 180, cover: true, obscuring: hasObscuringTerrain, unstable: true, tex: terrainLargeTexture },
+              { name: "小型地形 (進攻方 Small Terrain)", sizeCategory: "small", ownerSide: "attacker", w: 3.1, h: 1.25, xIn: 10.4, yIn: 16.2, rot: 180, cover: true, obscuring: false, unstable: true, tex: terrainSmallTexture }
+            ];
 
       if (realm === "ossia") {
         terrainSpecs.push({
@@ -582,6 +597,7 @@ export class BattlefieldGenerator {
           texture: { src: ts.tex },
           width: ts.w,
           height: ts.h,
+          rotation: ts.rot ?? 0,
           x: Math.round(ts.xIn * ppi - (ts.w * ppi) / 2),
           y: Math.round(ts.yIn * ppi - (ts.h * ppi) / 2),
           displayName: CONST.TOKEN_DISPLAY_MODES.HOVER,
