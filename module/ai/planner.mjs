@@ -217,7 +217,7 @@ const shortName = (objective) => objective.name.split(" — ")[0];
  * other friendly units are already heading to this turn.
  * Returns `{ type: "move", members, ... }` or `{ type: "hold", reason }`.
  */
-export function planMove(scene, docs, label, claimed = new Set()) {
+export function planMove(scene, docs, label, claimed = new Set(), profile = null) {
   const ppi = getPixelsPerInch(scene);
   const actor = docs[0].actor;
   const actorId = docs[0].actorId;
@@ -252,7 +252,8 @@ export function planMove(scene, docs, label, claimed = new Set()) {
     return { o, ...s, here: count(o, start), center: centerOf(o, ppi) };
   });
 
-  const needed = view.find((v) => v.here && v.mine <= v.theirs);
+  const holdMargin = Number(profile?.objectiveHoldMargin ?? 0);
+  const needed = view.find((v) => v.here && v.mine <= v.theirs + holdMargin);
   if (needed) {
     return hold(`留在${shortName(needed.o)}：沒有本單位時控制分數是 ${needed.mine} 比 ${needed.theirs}。`, needed.o.id);
   }
@@ -389,7 +390,10 @@ export function extendRouteForRun(docs, startPoint, fullPath, offsets, totalInch
  * 1) Tough frontline / high-model melee screens & monsters deploy first near objectives.
  * 2) Ranged units & fragile heroes deploy afterwards (and receive a Cover bonus near terrain).
  */
-export function sortForDeployment(units) {
+export function sortForDeployment(units, profile = null) {
+  if (typeof profile?.sortForDeployment === "function") {
+    return profile.sortForDeployment(units);
+  }
   const score = (actor) => {
     const items = actor.items || [];
     const hasRanged = items.some((i) => i.type === "weapon" && i.system?.weaponType === "ranged");
@@ -407,7 +411,7 @@ export function sortForDeployment(units) {
   return [...units].sort((a, b) => score(a) - score(b));
 }
 
-export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set(), sideOverride = null) {
+export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set(), sideOverride = null, profile = null) {
   const ppi = getPixelsPerInch(scene);
   const board = boardRect();
   const count = aliveModels(actor, docs);
@@ -428,6 +432,9 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
   const targets = open.length ? open : objectives;
 
   const isRangedUnit = (actor.items || []).some((i) => i.type === "weapon" && i.system?.weaponType === "ranged");
+  const coverBonusIn = typeof profile?.coverBonusInches === "function"
+    ? Number(profile.coverBonusInches(actor)) || 0
+    : (isRangedUnit ? 1.5 : 0);
   const terrainDocs = scene.tokens.filter((t) => t.actor?.type === "terrain");
   const unitFlying = isFlying(actor);
 
@@ -456,7 +463,7 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
         }
         let sortKey = best.d;
         let inCover = false;
-        if (isRangedUnit && terrainDocs.length) {
+        if (coverBonusIn > 0 && terrainDocs.length) {
           const ts = evaluateUnitTerrainStatus({
             cx: x,
             cy: y,
@@ -468,7 +475,7 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
           });
           if (ts.hasCover) {
             inCover = true;
-            sortKey -= 1.5 * ppi; // Prefer holding Cover near terrain for ranged units
+            sortKey -= coverBonusIn * ppi; // Prefer holding Cover near terrain
           }
         }
         out.push({ x, y, ...best, sortKey, inCover });
@@ -574,9 +581,15 @@ const hasShootInCombat = (weapon) => {
 const isContestingObjective = (scene, tokenDoc) =>
   objectiveDocs(scene).some((o) => measureEdgeToEdgeInches(o, tokenDoc) <= contestRange(o) + 0.03);
 
-const pickBestEnemy = (scene, docs, candidates) => {
+const pickBestEnemy = (scene, docs, candidates, { prioritizeHeroes = false } = {}) => {
   if (!candidates.length) return null;
+  const isHeroToken = (t) => (t.actor?.system?.keywords || []).some((k) => /HERO|英雄/i.test(k));
   return [...candidates].sort((a, b) => {
+    if (prioritizeHeroes) {
+      const hA = isHeroToken(a) ? 0 : 1;
+      const hB = isHeroToken(b) ? 0 : 1;
+      if (hA !== hB) return hA - hB;
+    }
     const objA = isContestingObjective(scene, a) ? 0 : 1;
     const objB = isContestingObjective(scene, b) ? 0 : 1;
     if (objA !== objB) return objA - objB;
@@ -727,7 +740,7 @@ export function planReinforcement(scene, actor, label, deploymentMode, side) {
  * Strictly honors Spearhead rules (cannot shoot if Ran/Retreated; engaged units need Shoot in Combat;
  * checks Cover via rotated terrain geometry).
  */
-export function planShoot(scene, docs, label, mySide) {
+export function planShoot(scene, docs, label, mySide, profile = null) {
   if (!docs.length) return null;
   const actor = docs[0].actor;
   const ts = actor.system?.turnState ?? {};
@@ -747,7 +760,8 @@ export function planShoot(scene, docs, label, mySide) {
   const inRange = enemies.filter((e) => minSquadDistToToken(docs, e) <= maxRange + 0.05);
   if (!inRange.length) return null;
 
-  const target = pickBestEnemy(scene, docs, inRange);
+  const prioritizeHeroes = Boolean(profile?.prioritizeHeroTargets?.(actor));
+  const target = pickBestEnemy(scene, docs, inRange, { prioritizeHeroes });
   const distIn = minSquadDistToToken(docs, target);
   const weaponsInRange = usable.filter((w) => distIn <= (Number(w.system?.range) || 0) + 0.05);
   if (!weaponsInRange.length) return null;
@@ -792,7 +806,7 @@ export function planShoot(scene, docs, label, mySide) {
  * Per strict Spearhead rule, if the 2D6 roll is too short to finish within 0.5", the charge fails
  * and the unit does NOT move.
  */
-export function planCharge(scene, docs, label, mySide) {
+export function planCharge(scene, docs, label, mySide, profile = null) {
   if (!docs.length) return null;
   const actor = docs[0].actor;
   const ts = actor.system?.turnState ?? {};
@@ -802,6 +816,10 @@ export function planCharge(scene, docs, label, mySide) {
   const enemies = livingEnemies(scene, mySide);
   if (!enemies.length) return null;
 
+  const maxRoll = typeof profile?.maxChargeRoll === "function"
+    ? Math.max(2, Math.min(12, Number(profile.maxChargeRoll(actor)) || 12))
+    : 12;
+
   const candidates = enemies
     .map((e) => ({ doc: e, distIn: minSquadDistToToken(docs, e) }))
     .filter((x) => x.distIn > SPEARHEAD_BOARD.combatRangeInches - 1e-3 && x.distIn <= 12.5)
@@ -810,7 +828,7 @@ export function planCharge(scene, docs, label, mySide) {
 
   const pick = candidates[0];
   const neededRoll = Math.max(2, Math.ceil(pick.distIn - 0.5 - 1e-3));
-  if (neededRoll > 12) return null;
+  if (neededRoll > maxRoll) return null;
 
   const ppi = getPixelsPerInch(scene);
   const tc = centerOf(pick.doc, ppi);
@@ -958,4 +976,119 @@ export function planFight(scene, docs, label, mySide) {
       `${pileInMembers ? "，先推進 ≤3\"" : ""}，武器：${melee.map((w) => w.name).join("、")}）。確認後擲命中與造傷！`
   };
 }
+
+/**
+ * Specialized Reserve/Ambush planner:
+ * Set up a living unit that has no tokens on the board wholly within `maxCornerIn` (default 6")
+ * of a battlefield corner and more than `minEnemyIn` (default 9") from all living enemy units.
+ */
+export function planCornerAmbush(scene, actor, label, mySide, { maxCornerIn = 6, minEnemyIn = 9 } = {}) {
+  const existing = squadTokens(scene, actor.id);
+  if (existing.length > 0 || !isAlive(actor)) return null;
+
+  const ppi = getPixelsPerInch(scene);
+  const board = boardRect();
+  const count = Math.max(1, Number(actor.system?.models?.value ?? actor.system?.models?.max ?? 1));
+  const probe = {
+    id: null,
+    parent: scene,
+    actor,
+    width: actor.prototypeToken?.width ?? 1,
+    height: actor.prototypeToken?.height ?? 1
+  };
+  const box = getTokenBaseRadiiPx(probe, ppi);
+  const radius = Math.max(box.rx, box.ry);
+  const enemies = livingEnemies(scene, mySide);
+  const objectives = objectiveDocs(scene);
+  const cornerPx = maxCornerIn * ppi;
+
+  const corners = [
+    { name: "左上角", x: board.x, y: board.y, sx: 1, sy: 1 },
+    { name: "右上角", x: board.x + board.width, y: board.y, sx: -1, sy: 1 },
+    { name: "左下角", x: board.x, y: board.y + board.height, sx: 1, sy: -1 },
+    { name: "右下角", x: board.x + board.width, y: board.y + board.height, sx: -1, sy: -1 }
+  ];
+
+  const candidates = [];
+  for (const c of corners) {
+    for (let dy = box.ry; dy <= cornerPx - box.ry; dy += ppi / 2) {
+      for (let dx = box.rx; dx <= cornerPx - box.rx; dx += ppi / 2) {
+        const px = c.x + c.sx * dx;
+        const py = c.y + c.sy * dy;
+        let objDist = Infinity;
+        let bestObj = null;
+        for (const o of objectives) {
+          const oc = centerOf(o, ppi);
+          const d = Math.hypot(px - oc.x, py - oc.y);
+          if (d < objDist) {
+            objDist = d;
+            bestObj = o;
+          }
+        }
+        candidates.push({ x: px, y: py, cornerName: c.name, corner: c, objDist, bestObj });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.objDist - b.objDist);
+
+  const inCorner = (p, c) => {
+    const insideBoard =
+      p.x - box.rx >= board.x - 1 &&
+      p.y - box.ry >= board.y - 1 &&
+      p.x + box.rx <= board.x + board.width + 1 &&
+      p.y + box.ry <= board.y + board.height + 1;
+    if (!insideBoard) return false;
+    const dxFar = Math.abs(p.x - c.x) + box.rx;
+    const dyFar = Math.abs(p.y - c.y) + box.ry;
+    return dxFar <= cornerPx + 2 && dyFar <= cornerPx + 2;
+  };
+
+  const farFromEnemies = (p) =>
+    enemies.every((e) => {
+      const ec = centerOf(e, ppi);
+      const er = radiusOf(e, ppi);
+      return (Math.hypot(p.x - ec.x, p.y - ec.y) - er - radius) / ppi > minEnemyIn - 0.05;
+    });
+
+  const sizeW = box.boxW / ppi;
+  const sizeH = box.boxH / ppi;
+  for (const formation of ["twoRows", "cluster", "line"]) {
+    const shape = computeSquadFormationOffsets(count, sizeW, sizeH, ppi, formation);
+    for (const offsets of [shape, shape.map((o) => ({ x: -o.y, y: o.x }))]) {
+      const obstacles = buildObstacles({ scene, ppi, radius: Math.min(box.rx, box.ry), offsets, ignoreIds: new Set(), mySide });
+      const spot = candidates.find(
+        (cand) =>
+          obstacles.free(cand) &&
+          offsets.every((o) => {
+            const q = { x: cand.x + o.x, y: cand.y + o.y };
+            return inCorner(q, cand.corner) && farFromEnemies(q);
+          })
+      );
+      if (!spot) continue;
+      const ends = offsets.map((o) => ({ x: spot.x + o.x, y: spot.y + o.y }));
+      const members = ends.map((p) => ({
+        tokenId: null,
+        from: null,
+        position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
+      }));
+      return {
+        type: "reinforce",
+        unitId: actor.id,
+        actorId: actor.id,
+        name: label,
+        side: mySide,
+        objectiveId: spot.bestObj?.id ?? null,
+        members,
+        route: [{ x: spot.x, y: spot.y }],
+        ends,
+        radius: Math.min(box.rx, box.ry),
+        reason:
+          `角落伏擊！於${spot.cornerName} ${maxCornerIn}" 內、距離敵軍 >${minEnemyIn}" 部署 ${count} 個模型` +
+          (spot.bestObj ? `（鎖定${shortName(spot.bestObj)}，距離 ${inches(spot.objDist, ppi)}"）。` : "。")
+      };
+    }
+  }
+  return null;
+}
+
 

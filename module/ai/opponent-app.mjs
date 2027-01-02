@@ -21,6 +21,7 @@ import {
   extendRouteForRun,
   planHeroAbility,
   planReinforcement,
+  planCornerAmbush,
   planShoot,
   planCharge,
   findChargeLanding,
@@ -28,6 +29,7 @@ import {
   squadTokens,
   aliveModels
 } from "./planner.mjs";
+import { listFactionAIProfiles, resolveFactionAIProfile } from "./faction-profiles.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -64,6 +66,7 @@ export class OpponentApp extends ApplicationV2 {
 
   folderId = "";
   sideOverride = "auto";
+  profileOverride = "auto";
   plan = null;
   message = "選擇電腦要指揮的軍團，再按「下一步」。";
   history = [];
@@ -153,14 +156,15 @@ export class OpponentApp extends ApplicationV2 {
     const claimed = () => new Set([...this.#done.values()].filter(Boolean));
     const isMyTurn = state.activeSide === side;
     const labelOf = (a) => this.#label(a, units);
+    const profile = resolveFactionAIProfile(units, this.profileOverride);
 
-    // 1. Deployment Phase (frontline screens first, ranged & heroes afterwards with Cover preference)
+    // 1. Deployment Phase (role-ordered per active tactical AI profile)
     if (ctx.deploying) {
-      for (const actor of sortForDeployment(units)) {
+      for (const actor of sortForDeployment(units, profile)) {
         if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
         const docs = squadTokens(scene, actor.id);
         if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
-        const plan = planDeployment(scene, actor, docs, labelOf(actor), state.deployment, claimed(), side);
+        const plan = planDeployment(scene, actor, docs, labelOf(actor), state.deployment, claimed(), side, profile);
         return { plan, unitId: actor.id };
       }
       return { message: "部署完畢。進入第 1 輪後，可由下方按鈕推進回合。" };
@@ -214,12 +218,20 @@ export class OpponentApp extends ApplicationV2 {
         const rPlan = planReinforcement(scene, actor, labelOf(actor), state.deployment, side);
         if (rPlan) return { plan: rPlan, unitId: rPlan.unitId };
       }
+      // Specialized profile: check corner ambush reserves (e.g., tunnel reserve units, Rounds 1–3)
+      if (profile.ambushCornerRule && Number(state.round ?? 1) <= (profile.ambushCornerRule.lastRound ?? 3)) {
+        for (const actor of units) {
+          if (this.#done.has(actor.id)) continue;
+          const aPlan = planCornerAmbush(scene, actor, labelOf(actor), side, profile.ambushCornerRule);
+          if (aPlan) return { plan: aPlan, unitId: aPlan.unitId };
+        }
+      }
       // Then normal moves for living unmoved units
       for (const actor of units) {
         if (this.#done.has(actor.id)) continue;
         const docs = squadTokens(scene, actor.id);
         if (!docs.length || docs.some((d) => d.actor.system.turnState?.moved)) continue;
-        return { plan: planMove(scene, docs, labelOf(actor), claimed()), unitId: actor.id };
+        return { plan: planMove(scene, docs, labelOf(actor), claimed(), profile), unitId: actor.id };
       }
       return { message: "本回合能部署增援與移動的單位都處理完了。可按「下一階段」進入射擊階段。" };
     }
@@ -229,7 +241,7 @@ export class OpponentApp extends ApplicationV2 {
         if (this.#done.has(actor.id)) continue;
         const docs = squadTokens(scene, actor.id);
         if (!docs.length) continue;
-        const plan = planShoot(scene, docs, labelOf(actor), side);
+        const plan = planShoot(scene, docs, labelOf(actor), side, profile);
         if (plan) return { plan, unitId: plan.unitId };
       }
       return { message: "本回合沒有可射擊的電腦單位了。可按「下一階段」進入衝鋒階段。" };
@@ -240,7 +252,7 @@ export class OpponentApp extends ApplicationV2 {
         if (this.#done.has(actor.id)) continue;
         const docs = squadTokens(scene, actor.id);
         if (!docs.length) continue;
-        const plan = planCharge(scene, docs, labelOf(actor), side);
+        const plan = planCharge(scene, docs, labelOf(actor), side, profile);
         if (plan) return { plan, unitId: plan.unitId };
       }
       return { message: "本回合沒有可衝鋒的電腦單位了。可按「下一階段」進入近戰階段。" };
@@ -797,6 +809,14 @@ export class OpponentApp extends ApplicationV2 {
     ]
       .map(([v, lbl]) => `<option value="${v}" ${v === this.sideOverride ? "selected" : ""}>${lbl}</option>`)
       .join("");
+    const activeProfile = resolveFactionAIProfile(ctx?.units || [], this.profileOverride);
+    const profileOptions = [
+      `<option value="auto" ${this.profileOverride === "auto" ? "selected" : ""}>自動偵測（目前：${esc(activeProfile.name)}）</option>`,
+      ...listFactionAIProfiles().map(
+        (p) => `<option value="${esc(p.id)}" ${this.profileOverride === p.id ? "selected" : ""}>${esc(p.name)}</option>`
+      )
+    ].join("");
+    const profileTip = activeProfile.reminderText?.(ctx) || "";
     const phaseBanner = ctx
       ? `<div style="font-size:12px;opacity:.85;margin-bottom:6px;">
            第 <strong>${ctx.state.round}</strong> 輪 · 回合 ${ctx.state.turnInRound} ·
@@ -832,6 +852,8 @@ export class OpponentApp extends ApplicationV2 {
       ${phaseBanner}
       <div class="form-group"><label>電腦的軍團</label><select name="folder"><option value="">— 請選擇 —</option>${options}</select></div>
       <div class="form-group"><label>電腦陣營</label><select name="aiSide">${sideOptions}</select></div>
+      <div class="form-group"><label>戰術 AI</label><select name="aiProfile">${profileOptions}</select></div>
+      ${profileTip ? `<p style="font-size:12px;margin:4px 0 8px;padding:6px 8px;border-left:3px solid #f59e0b;background:rgba(245,158,11,.12);">${esc(profileTip)}</p>` : ""}
       ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
@@ -862,6 +884,15 @@ export class OpponentApp extends ApplicationV2 {
       this.#turnKey = "";
       this.#clearPreview();
       this.message = "已切換電腦陣營，按「下一步」重新規劃。";
+      this.render();
+    });
+    content.querySelector("select[name=aiProfile]").addEventListener("change", (ev) => {
+      this.profileOverride = ev.target.value || "auto";
+      this.plan = null;
+      this.#done.clear();
+      this.#turnKey = "";
+      this.#clearPreview();
+      this.message = "已切換戰術 AI 設定檔，按「下一步」重新規劃。";
       this.render();
     });
   }
