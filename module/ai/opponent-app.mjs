@@ -12,10 +12,13 @@ import { DataPackManager } from "../apps/datapack-manager.mjs";
 import { TokenMoveLimiter } from "../canvas/move-limiter.mjs";
 import { validateTokenPlacement } from "../canvas/deployment-validator.mjs";
 import { AttackFlow } from "../dice/attack-flow.mjs";
+import { getPixelsPerInch } from "../canvas/measurement.mjs";
 import { show3DDice } from "../utils/integrations.mjs";
 import {
   planDeployment,
+  sortForDeployment,
   planMove,
+  extendRouteForRun,
   planHeroAbility,
   planReinforcement,
   planShoot,
@@ -40,6 +43,7 @@ export class OpponentApp extends ApplicationV2 {
     actions: {
       next: OpponentApp.#onNext,
       confirm: OpponentApp.#onConfirm,
+      runPhase: OpponentApp.#onRunPhase,
       skip: OpponentApp.#onSkip,
       undo: OpponentApp.#onUndo,
       nextPhase: OpponentApp.#onNextPhase,
@@ -150,9 +154,9 @@ export class OpponentApp extends ApplicationV2 {
     const isMyTurn = state.activeSide === side;
     const labelOf = (a) => this.#label(a, units);
 
-    // 1. Deployment Phase
+    // 1. Deployment Phase (frontline screens first, ranged & heroes afterwards with Cover preference)
     if (ctx.deploying) {
-      for (const actor of units) {
+      for (const actor of sortForDeployment(units)) {
         if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
         const docs = squadTokens(scene, actor.id);
         if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
@@ -396,17 +400,55 @@ export class OpponentApp extends ApplicationV2 {
           from: m.from,
           turnState: {
             "system.turnState.moved": Boolean(t.moved),
+            "system.turnState.ran": Boolean(t.ran),
             "system.turnState.moveCapMode": t.moveCapMode ?? "",
             "system.turnState.moveCapOverride": t.moveCapOverride ?? 0
           }
         };
       });
-      if (!tokens.some((t) => t.actor.system.turnState?.moveCapOverride)) await tokens[0].actor.performNormalMove();
+      let moveMembers = plan.members;
+      let didRun = false;
+      if (plan.suggestRun && plan.fullPath?.length) {
+        const runRoll = await new foundry.dice.Roll("1d6").evaluate();
+        await show3DDice(runRoll);
+        const totalIn = (plan.baseMoveInches || 0) + runRoll.total;
+        const extended = extendRouteForRun(tokens, plan.startPoint, plan.fullPath, plan.offsets, totalIn, getPixelsPerInch(scene));
+        if (extended?.members?.length) {
+          moveMembers = extended.members;
+          didRun = true;
+          await tokens[0].actor.update({
+            "system.turnState.ran": true,
+            "system.turnState.moveCapMode": "run",
+            "system.turnState.moveCapOverride": totalIn
+          });
+          await ChatMessage.create({
+            speaker: ChatMessage.getSpeaker({ actor: tokens[0].actor }),
+            rolls: [runRoll],
+            content: `
+              <div class="aos-chat-card aos-action-card">
+                <header class="aos-card-header phase-grey">
+                  <span class="phase-tag">電腦對手 · 奔跑 Run</span>
+                  <h4>${esc(plan.name)} 奔跑 +${runRoll.total}"（上限 ${totalIn}"）</h4>
+                </header>
+                <div class="aos-card-body"><p>本回合已奔跑，依先鋒規則本回合不可射擊或衝鋒。</p></div>
+              </div>`
+          });
+        }
+      }
+      if (!didRun && !tokens.some((t) => t.actor.system.turnState?.moveCapOverride)) {
+        await tokens[0].actor.performNormalMove();
+      }
       await Promise.all(
-        plan.members.map((m, i) => tokens[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
+        moveMembers.map((m, i) => tokens[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
       );
       await this.#settle();
-      for (const token of tokens) await token.actor.update({ "system.turnState.moved": true });
+      for (const token of tokens) {
+        await token.actor.update(
+          didRun
+            ? { "system.turnState.moved": true, "system.turnState.ran": true }
+            : { "system.turnState.moved": true }
+        );
+      }
     } else if (plan.type === "shoot") {
       const actor = game.actors.get(plan.actorId);
       const targetDoc = scene.tokens.get(plan.targetTokenId);
@@ -545,6 +587,44 @@ export class OpponentApp extends ApplicationV2 {
       }
     }
     this.history.push(record);
+  }
+
+  /**
+   * Execute every remaining planned action in the current phase (except combat,
+   * which alternates activations with the human player).
+   */
+  async runPhase() {
+    if (this.#busy) return;
+    const ctx = this.#context();
+    if (!ctx) return;
+    if (!ctx.deploying && ctx.phase.id === "combat") {
+      ui.notifications.info("近戰階段需與玩家交替啟動，請逐一確認。");
+      return;
+    }
+    this.#busy = true;
+    let steps = 0;
+    try {
+      while (steps < 30) {
+        await this.#settle();
+        const fresh = this.#computePlan();
+        if (!fresh.plan) {
+          this.plan = null;
+          this.message = steps > 0
+            ? `已自動執行本階段 ${steps} 個動作。${fresh.message || ""}`
+            : (fresh.message || "本階段沒有可執行的動作。");
+          break;
+        }
+        const plan = { ...fresh.plan, unitId: fresh.unitId };
+        await this.#execute(plan);
+        this.#done.set(plan.unitId, plan.objectiveId ?? null);
+        this.plan = null;
+        steps++;
+      }
+      this.#clearPreview();
+    } finally {
+      this.#busy = false;
+      this.render();
+    }
   }
 
   async skip() {
@@ -755,6 +835,7 @@ export class OpponentApp extends ApplicationV2 {
       ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
+        ${ctx && (ctx.deploying || (ctx.state.activeSide === ctx.side && ["hero", "movement", "shooting", "charge"].includes(ctx.phase.id))) ? button("runPhase", "一鍵執行本階段", !ctx.units.length) : ""}
         ${button("undo", "退回上一步", !this.history.length)}
       </div>
       ${quickBar}
@@ -797,6 +878,9 @@ export class OpponentApp extends ApplicationV2 {
   }
   static #onConfirm() {
     return this.confirm();
+  }
+  static #onRunPhase() {
+    return this.runPhase();
   }
   static #onSkip() {
     return this.skip();

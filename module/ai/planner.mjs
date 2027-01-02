@@ -314,7 +314,8 @@ export function planMove(scene, docs, label, claimed = new Set()) {
     return hold(`已在${shortName(best.o)}的控制範圍內。`, best.o.id);
   }
 
-  const route = truncatePath(start, paths.pathTo(best.target), budget);
+  const fullWaypoints = paths.pathTo(best.target);
+  const route = truncatePath(start, fullWaypoints, budget);
   if (!route.length) return hold("移動力不足以前進，或整組被擋住。");
 
   const members = docs.map((doc, i) => {
@@ -332,12 +333,20 @@ export function planMove(scene, docs, label, claimed = new Set()) {
     from = p;
   }
   const arrives = !best.partial && best.length <= budget;
+  const hasRanged = (actor.items || []).some((i) => i.type === "weapon" && i.system?.weaponType === "ranged") && !actor.system?.turnState?.shot;
+  const enemyWithin12 = scene.tokens.some(
+    (o) => isUnitToken(o) && o.actor.system.side !== side && docs.some((d) => measureEdgeToEdgeInches(d, o) <= 12.5)
+  );
+  const suggestRun = !arrives && !best.partial && !hasRanged && !enemyWithin12 && !actor.system?.turnState?.moveCapOverride;
+
   const detour = route.length > 1 ? "，繞過牆或其他單位" : "";
   const reason =
     `前往${shortName(best.o)}（目前控制分數 我方 ${best.mine}、對手 ${best.theirs}）。` +
     (arrives
       ? `整組走 ${inches(walked, ppi)}"，${count(best.o, route.at(-1))}/${docs.length} 個模型進入控制範圍${detour}。`
-      : `本回合整組走 ${inches(walked, ppi)}" 靠近${detour}${best.partial ? "；目前沒有能進入範圍的路" : ""}。`);
+      : suggestRun
+        ? `距離較遠且無射擊／12" 內敵軍，建議奔跑（移動 + 1D6"）加速搶點${detour}。`
+        : `本回合整組走 ${inches(walked, ppi)}" 靠近${detour}${best.partial ? "；目前沒有能進入範圍的路" : ""}。`);
 
   return {
     type: "move",
@@ -348,6 +357,11 @@ export function planMove(scene, docs, label, claimed = new Set()) {
     ends: offsets.map((f) => ({ x: route.at(-1).x + f.x, y: route.at(-1).y + f.y })),
     radius,
     distanceInches: walked / ppi,
+    suggestRun,
+    baseMoveInches: Math.max(0, Number(getUnitMoveAllowance(actor).maxInches) || 0),
+    fullPath: suggestRun ? fullWaypoints : null,
+    startPoint: start,
+    offsets,
     reason
   };
 }
@@ -356,6 +370,43 @@ export function planMove(scene, docs, label, claimed = new Set()) {
  * Where should this unit be set up? `actor` is a unit of the computer's force;
  * `docs` are the tokens of it already on the scene. Places one token per living model.
  */
+/**
+ * Extend a planned move route using a rolled Run distance (`baseMove + 1D6` inches).
+ */
+export function extendRouteForRun(docs, startPoint, fullPath, offsets, totalInches, ppi) {
+  const budget = Math.max(0, Number(totalInches) || 0) * ppi - GAP;
+  const route = truncatePath(startPoint, fullPath, budget);
+  if (!route.length) return null;
+  return {
+    route: [startPoint, ...route],
+    members: toMemberWaypoints(docs, route, offsets, ppi),
+    ends: offsets.map((f) => ({ x: route.at(-1).x + f.x, y: route.at(-1).y + f.y }))
+  };
+}
+
+/**
+ * Tactical deployment ordering:
+ * 1) Tough frontline / high-model melee screens & monsters deploy first near objectives.
+ * 2) Ranged units & fragile heroes deploy afterwards (and receive a Cover bonus near terrain).
+ */
+export function sortForDeployment(units) {
+  const score = (actor) => {
+    const items = actor.items || [];
+    const hasRanged = items.some((i) => i.type === "weapon" && i.system?.weaponType === "ranged");
+    const isHero = (actor.system?.keywords || []).some((k) => /HERO|英雄/i.test(k));
+    const maxHp = Number(actor.system?.health?.max ?? actor.system?.health?.value ?? 1);
+    const models = Number(actor.system?.models?.max ?? 1);
+    // Lower score deploys first (frontline)
+    let rank = 0;
+    if (hasRanged) rank += 200;
+    if (isHero && models === 1) rank += 120;
+    rank -= Math.min(80, maxHp * 2);
+    rank -= Math.min(40, models * 3);
+    return rank;
+  };
+  return [...units].sort((a, b) => score(a) - score(b));
+}
+
 export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set(), sideOverride = null) {
   const ppi = getPixelsPerInch(scene);
   const board = boardRect();
@@ -375,6 +426,10 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
   const objectives = objectiveDocs(scene);
   const open = objectives.filter((o) => !claimed.has(o.id));
   const targets = open.length ? open : objectives;
+
+  const isRangedUnit = (actor.items || []).some((i) => i.type === "weapon" && i.system?.weaponType === "ranged");
+  const terrainDocs = scene.tokens.filter((t) => t.actor?.type === "terrain");
+  const unitFlying = isFlying(actor);
 
   const inTerritory = (p) =>
     validateTokenPlacement({
@@ -399,10 +454,27 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
           const d = Math.hypot(x - c.x, y - c.y);
           if (!best.o || d < best.d) best = { d, o };
         }
-        out.push({ x, y, ...best });
+        let sortKey = best.d;
+        let inCover = false;
+        if (isRangedUnit && terrainDocs.length) {
+          const ts = evaluateUnitTerrainStatus({
+            cx: x,
+            cy: y,
+            rx: box.rx,
+            ry: box.ry,
+            terrainDocs,
+            ppi,
+            isFlying: unitFlying
+          });
+          if (ts.hasCover) {
+            inCover = true;
+            sortKey -= 1.5 * ppi; // Prefer holding Cover near terrain for ranged units
+          }
+        }
+        out.push({ x, y, ...best, sortKey, inCover });
       }
     }
-    out.sort((a, b) => a.d - b.d);
+    out.sort((a, b) => a.sortKey - b.sortKey);
     return out;
   };
 
@@ -450,6 +522,7 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
       from: docs[i] ? { x: docs[i].x, y: docs[i].y } : null,
       position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
     }));
+    const coverNote = spot.inCover ? "（優先佔據掩蔽）" : "";
     return {
       type: "deploy",
       actorId: actor.id,
@@ -462,7 +535,7 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
       radius: rad,
       reason:
         `部署 ${count} 個模型在${sideLabel}領地` +
-        (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）。` : "。")
+        (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）${coverNote}。` : `${coverNote}。`)
     };
   }
   return { type: "hold", name: label, side, reason: `${sideLabel}部署區找不到放得下整組（${count} 個模型）的位置。` };
