@@ -378,53 +378,92 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
 
   const inTerritory = (p) =>
     validateTokenPlacement({
-      tokenDoc: probe, destX: Math.round(p.x - box.boxW / 2), destY: Math.round(p.y - box.boxH / 2),
-      ruleId: "deploy_phase", deploymentMode, otherDocs: Array.from(scene.tokens), sideOverride: side
+      tokenDoc: probe,
+      destX: Math.round(p.x - box.boxW / 2),
+      destY: Math.round(p.y - box.boxH / 2),
+      ruleId: "deploy_phase",
+      deploymentMode,
+      otherDocs: Array.from(scene.tokens),
+      sideOverride: side
     }).ok;
 
-  const grid = [];
-  for (let y = board.y + radius; y <= board.y + board.height - radius; y += ppi / 2) {
-    for (let x = board.x + radius; x <= board.x + board.width - radius; x += ppi / 2) {
-      let best = { d: 0, o: null };
-      for (const o of targets) {
-        const c = centerOf(o, ppi);
-        const d = Math.hypot(x - c.x, y - c.y);
-        if (!best.o || d < best.d) best = { d, o };
+  const buildGrid = (stepPx, objList) => {
+    const out = [];
+    const padX = Math.max(4, Math.min(box.rx, box.ry));
+    const padY = padX;
+    for (let y = board.y + padY; y <= board.y + board.height - padY; y += stepPx) {
+      for (let x = board.x + padX; x <= board.x + board.width - padX; x += stepPx) {
+        let best = { d: 0, o: null };
+        for (const o of objList) {
+          const c = centerOf(o, ppi);
+          const d = Math.hypot(x - c.x, y - c.y);
+          if (!best.o || d < best.d) best = { d, o };
+        }
+        out.push({ x, y, ...best });
       }
-      grid.push({ x, y, ...best });
     }
-  }
-  grid.sort((a, b) => a.d - b.d);
+    out.sort((a, b) => a.d - b.d);
+    return out;
+  };
 
-  // The squad tool's formations, upright and turned a quarter
-  for (const formation of ["twoRows", "cluster", "line"]) {
-    const size = (radius * 2) / ppi;
-    const shape = computeSquadFormationOffsets(count, size, size, ppi, formation);
-    for (const offsets of [shape, shape.map((o) => ({ x: -o.y, y: o.x }))]) {
-      const obstacles = buildObstacles({ scene, ppi, radius, offsets, ignoreIds, mySide: side });
-      const spot = grid.find((p) => obstacles.free(p) && offsets.every((o) => inTerritory({ x: p.x + o.x, y: p.y + o.y })));
-      if (!spot) continue;
-      const ends = offsets.map((o) => ({ x: spot.x + o.x, y: spot.y + o.y }));
-      const members = ends.map((p, i) => ({
-        tokenId: docs[i]?.id ?? null,
-        from: docs[i] ? { x: docs[i].x, y: docs[i].y } : null,
-        position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
-      }));
-      return {
-        type: "deploy",
-        actorId: actor.id,
-        name: label,
-        side,
-        objectiveId: spot.o?.id ?? null,
-        members,
-        route: [{ x: spot.x, y: spot.y }],
-        ends,
-        radius,
-        reason:
-          `部署 ${count} 個模型在${sideLabel}領地` +
-          (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）。` : "。")
-      };
+  // Use real base dimensions (not inflated circle) for oval cavalry & monsters so they fit cleanly
+  const sizeW = box.boxW / ppi;
+  const sizeH = box.boxH / ppi;
+  const tryFit = (grid, rad) => {
+    for (const formation of ["twoRows", "cluster", "line"]) {
+      const shape = computeSquadFormationOffsets(count, sizeW, sizeH, ppi, formation);
+      for (const offsets of [shape, shape.map((o) => ({ x: -o.y, y: o.x }))]) {
+        const obstacles = buildObstacles({ scene, ppi, radius: rad, offsets, ignoreIds, mySide: side });
+        const spot = grid.find(
+          (p) => obstacles.free(p) && offsets.every((o) => inTerritory({ x: p.x + o.x, y: p.y + o.y }))
+        );
+        if (!spot) continue;
+        return { spot, offsets, rad };
+      }
     }
+    return null;
+  };
+
+  // 1st pass: 0.5" grid with conservative radius (fast, extra margin for ovals)
+  // 2nd pass: 0.25" grid with tighter base radius (fits large monsters & cavalry in diagonal wedges)
+  // 3rd pass: allow sharing already-claimed objectives on the 0.25" grid
+  const minR = Math.min(box.rx, box.ry);
+  const attempts = [
+    { step: ppi / 2, rad: radius, objs: targets },
+    { step: ppi / 4, rad: radius, objs: targets },
+    { step: ppi / 4, rad: minR, objs: targets },
+    { step: ppi / 4, rad: minR, objs: objectives }
+  ];
+
+  let found = null;
+  for (const a of attempts) {
+    const grid = buildGrid(a.step, a.objs);
+    found = tryFit(grid, a.rad);
+    if (found) break;
+  }
+
+  if (found) {
+    const { spot, offsets, rad } = found;
+    const ends = offsets.map((o) => ({ x: spot.x + o.x, y: spot.y + o.y }));
+    const members = ends.map((p, i) => ({
+      tokenId: docs[i]?.id ?? null,
+      from: docs[i] ? { x: docs[i].x, y: docs[i].y } : null,
+      position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
+    }));
+    return {
+      type: "deploy",
+      actorId: actor.id,
+      name: label,
+      side,
+      objectiveId: spot.o?.id ?? null,
+      members,
+      route: [{ x: spot.x, y: spot.y }],
+      ends,
+      radius: rad,
+      reason:
+        `部署 ${count} 個模型在${sideLabel}領地` +
+        (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）。` : "。")
+    };
   }
   return { type: "hold", name: label, side, reason: `${sideLabel}部署區找不到放得下整組（${count} 個模型）的位置。` };
 }

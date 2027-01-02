@@ -229,7 +229,7 @@ export function validateTokenPlacement({
 
   // 4) Enemy unit distance check (edge-to-edge)
   if (rule.minEnemyIn != null || rule.maxEnemyIn != null) {
-    const mySide = actor.system?.side || "";
+    const mySide = effectiveSide || "";
     let nearestEnemyIn = Infinity;
     for (const doc of otherDocs) {
       if (!doc || doc.id === tokenDoc.id) continue;
