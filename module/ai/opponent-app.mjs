@@ -47,6 +47,7 @@ export class OpponentApp extends ApplicationV2 {
       confirm: OpponentApp.#onConfirm,
       runPhase: OpponentApp.#onRunPhase,
       autoTurn: OpponentApp.#onAutoTurn,
+      stopAuto: OpponentApp.#onStopAuto,
       skip: OpponentApp.#onSkip,
       undo: OpponentApp.#onUndo,
       nextPhase: OpponentApp.#onNextPhase,
@@ -84,6 +85,7 @@ export class OpponentApp extends ApplicationV2 {
   folderId = "";
   sideOverride = "auto";
   profileOverride = "auto";
+  stepDelayMs = 1200;
   plan = null;
   message = "選擇電腦要指揮的軍團，再按「下一步」。";
   history = [];
@@ -92,6 +94,7 @@ export class OpponentApp extends ApplicationV2 {
   #turnKey = "";
   #preview = null;
   #busy = false;
+  #stopRequested = false;
 
   /** Actor folders that hold unit actors. */
   static forceFolders() {
@@ -622,6 +625,23 @@ export class OpponentApp extends ApplicationV2 {
     this.history.push(record);
   }
 
+  #pause(ms) {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
+  }
+
+  async #showStepPreview(plan) {
+    this.plan = plan;
+    this.#drawPreview();
+    if (plan.targetTokenId) {
+      const targetToken = canvas.tokens?.get?.(plan.targetTokenId);
+      targetToken?.setTarget?.(true, { releaseOthers: true, groupSelection: false });
+    }
+    this.render();
+    const isCombatAction = plan.type === "shoot" || plan.type === "charge" || plan.type === "fight";
+    const waitMs = isCombatAction ? Math.round(this.stepDelayMs * 1.45) : this.stepDelayMs;
+    if (waitMs > 0) await this.#pause(waitMs);
+  }
+
   /**
    * Execute every remaining planned action in the current phase (except combat,
    * which alternates activations with the human player).
@@ -635,9 +655,10 @@ export class OpponentApp extends ApplicationV2 {
       return;
     }
     this.#busy = true;
+    this.#stopRequested = false;
     let steps = 0;
     try {
-      while (steps < 30) {
+      while (steps < 30 && !this.#stopRequested) {
         await this.#settle();
         const fresh = this.#computePlan();
         if (!fresh.plan) {
@@ -648,6 +669,11 @@ export class OpponentApp extends ApplicationV2 {
           break;
         }
         const plan = { ...fresh.plan, unitId: fresh.unitId };
+        await this.#showStepPreview(plan);
+        if (this.#stopRequested) {
+          this.message = `已手動停止（已完成 ${steps} 個動作）。`;
+          break;
+        }
         await this.#execute(plan);
         this.#done.set(plan.unitId, plan.objectiveId ?? null);
         this.plan = null;
@@ -656,6 +682,7 @@ export class OpponentApp extends ApplicationV2 {
       this.#clearPreview();
     } finally {
       this.#busy = false;
+      this.#stopRequested = false;
       this.render();
     }
   }
@@ -676,9 +703,10 @@ export class OpponentApp extends ApplicationV2 {
     }
     const autoOrder = new Set(["startOfTurn", "hero", "movement", "shooting", "charge"]);
     this.#busy = true;
+    this.#stopRequested = false;
     let totalSteps = 0;
     try {
-      for (let guard = 0; guard < 40; guard++) {
+      for (let guard = 0; guard < 40 && !this.#stopRequested; guard++) {
         const ctx = this.#context();
         if (!ctx || ctx.deploying || ctx.state.activeSide !== ctx.side) break;
         if (!autoOrder.has(ctx.phase.id)) {
@@ -691,10 +719,21 @@ export class OpponentApp extends ApplicationV2 {
         const fresh = this.#computePlan();
         if (fresh.plan) {
           const plan = { ...fresh.plan, unitId: fresh.unitId };
+          await this.#showStepPreview(plan);
+          if (this.#stopRequested) {
+            this.message = `已手動停止（已完成 ${totalSteps} 個動作）。`;
+            break;
+          }
           await this.#execute(plan);
           this.#done.set(plan.unitId, plan.objectiveId ?? null);
           totalSteps++;
         } else {
+          this.plan = null;
+          this.#clearPreview();
+          this.message = `切換階段：${ctx.phase.short} 結束…`;
+          this.render();
+          if (this.stepDelayMs > 0) await this.#pause(Math.round(this.stepDelayMs * 0.5));
+          if (this.#stopRequested) break;
           await BattleTrackerApp.nextPhase(ctx.tableId);
         }
       }
@@ -702,6 +741,7 @@ export class OpponentApp extends ApplicationV2 {
       this.#clearPreview();
     } finally {
       this.#busy = false;
+      this.#stopRequested = false;
       this.render();
     }
   }
@@ -813,25 +853,59 @@ export class OpponentApp extends ApplicationV2 {
       g.moveTo(first.x, first.y);
       for (const p of rest) g.lineTo(p.x, p.y);
     };
+    const isAttackOrCharge = plan.type === "shoot" || plan.type === "charge" || plan.type === "fight";
+    const last = rest.at(-1);
+    const prev = rest.length >= 2 ? rest.at(-2) : first;
+    const drawArrowhead = () => {
+      if (!isAttackOrCharge || !last) return;
+      const ang = Math.atan2(last.y - prev.y, last.x - prev.x);
+      const len = 36;
+      const wing = 0.45;
+      const lx = last.x - len * Math.cos(ang - wing);
+      const ly = last.y - len * Math.sin(ang - wing);
+      const rx = last.x - len * Math.cos(ang + wing);
+      const ry = last.y - len * Math.sin(ang + wing);
+      g.moveTo(last.x, last.y);
+      g.lineTo(lx, ly);
+      g.lineTo(rx, ry);
+      g.closePath();
+    };
     if (typeof g.lineStyle === "function" && typeof g.beginFill === "function") {
       if (rest.length) {
-        g.lineStyle(8, color, 0.9);
+        g.lineStyle(isAttackOrCharge ? 10 : 8, color, 0.95);
         path();
       }
+      if (isAttackOrCharge) {
+        g.beginFill(color, 0.35);
+        g.lineStyle(6, color, 0.95);
+        g.drawCircle(first.x, first.y, Math.max(24, plan.radius * 0.7));
+        g.endFill();
+        g.beginFill(color, 0.95);
+        drawArrowhead();
+        g.endFill();
+      }
       for (const end of plan.ends ?? []) {
-        g.beginFill(color, 0.25);
+        g.lineStyle(isAttackOrCharge ? 6 : 4, color, 0.95);
+        g.beginFill(color, isAttackOrCharge ? 0.3 : 0.25);
         g.drawCircle(end.x, end.y, plan.radius);
         g.endFill();
       }
     } else {
       if (rest.length) {
         path();
-        g.stroke({ width: 8, color, alpha: 0.9 });
+        g.stroke({ width: isAttackOrCharge ? 10 : 8, color, alpha: 0.95 });
+      }
+      if (isAttackOrCharge) {
+        g.circle(first.x, first.y, Math.max(24, plan.radius * 0.7));
+        g.fill({ color, alpha: 0.35 });
+        g.stroke({ width: 6, color, alpha: 0.95 });
+        drawArrowhead();
+        g.fill({ color, alpha: 0.95 });
       }
       for (const end of plan.ends ?? []) {
         g.circle(end.x, end.y, plan.radius);
-        g.fill({ color, alpha: 0.25 });
-        g.stroke({ width: 4, color, alpha: 0.9 });
+        g.fill({ color, alpha: isAttackOrCharge ? 0.3 : 0.25 });
+        g.stroke({ width: isAttackOrCharge ? 6 : 4, color, alpha: 0.95 });
       }
     }
     this.#preview = canvas.interface.addChild(g);
@@ -913,14 +987,21 @@ export class OpponentApp extends ApplicationV2 {
     const hints = this.#hints()
       .map((h) => `<li><strong>${esc(h.name)}</strong>${h.text ? `：${esc(h.text)}` : ""}</li>`)
       .join("");
-    const canRunPhase = ctx && (ctx.deploying || (isAiTurn && ["hero", "movement", "shooting", "charge"].includes(ctx.phase.id)));
-    const canAutoTurn = ctx && !ctx.deploying && isAiTurn && ["startOfTurn", "hero", "movement", "shooting", "charge"].includes(ctx.phase.id);
+    const canRunPhase = !this.#busy && ctx && (ctx.deploying || (isAiTurn && ["hero", "movement", "shooting", "charge"].includes(ctx.phase.id)));
+    const canAutoTurn = !this.#busy && ctx && !ctx.deploying && isAiTurn && ["startOfTurn", "hero", "movement", "shooting", "charge"].includes(ctx.phase.id);
+    const speedOptions = [
+      [2000, "慢速（2.0s / 步，攻擊 2.9s）"],
+      [1200, "標準（1.2s / 步，攻擊 1.7s）"],
+      [450, "快速（0.45s / 步，攻擊 0.65s）"]
+    ]
+      .map(([v, lbl]) => `<option value="${v}" ${Number(this.stepDelayMs) === v ? "selected" : ""}>${lbl}</option>`)
+      .join("");
     const quickBar = ctx && !ctx.deploying
       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,.35);">
-           ${ctx.phase.id === "startOfTurn" && ctx.state.turnInRound === 1 ? button("startRound", "輪次開場擲骰／抽牌") : ""}
-           ${ctx.phase.id === "endOfTurn" ? button("score", "結算計分") : ""}
-           ${button("nextPhase", "下一階段")}
-           ${button("endTurn", "結束回合")}
+           ${ctx.phase.id === "startOfTurn" && ctx.state.turnInRound === 1 ? button("startRound", "輪次開場擲骰／抽牌", this.#busy) : ""}
+           ${ctx.phase.id === "endOfTurn" ? button("score", "結算計分", this.#busy) : ""}
+           ${button("nextPhase", "下一階段", this.#busy)}
+           ${button("endTurn", "結束回合", this.#busy)}
          </div>`
       : "";
     return `
@@ -928,13 +1009,21 @@ export class OpponentApp extends ApplicationV2 {
       <div class="form-group"><label>電腦的軍團</label><select name="folder"><option value="">— 請選擇 —</option>${options}</select></div>
       <div class="form-group"><label>電腦陣營</label><select name="aiSide">${sideOptions}</select></div>
       <div class="form-group"><label>戰術 AI</label><select name="aiProfile">${profileOptions}</select></div>
+      <div class="form-group"><label>演出速度</label><select name="aiSpeed">${speedOptions}</select></div>
       ${profileTip ? `<p style="font-size:12px;margin:4px 0 8px;padding:6px 8px;border-left:3px solid #f59e0b;background:rgba(245,158,11,.12);">${esc(profileTip)}</p>` : ""}
-      ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
+      ${plan
+        ? `<div style="${this.#busy ? "padding:6px 8px;border-left:3px solid #38bdf8;background:rgba(56,189,248,.14);margin-bottom:6px;" : ""}">
+             <p style="margin:0 0 4px;"><strong>${this.#busy ? "▶ 正在執行：" : ""}${esc(plan.name)}</strong>：${verb}</p>
+             <p data-reason style="margin:0;">${esc(plan.reason)}</p>
+           </div>`
+        : `<p data-message>${esc(this.message)}</p>`}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
-        ${canRunPhase ? button("runPhase", "一鍵執行本階段", !ctx.units.length) : ""}
-        ${canAutoTurn ? button("autoTurn", "▶ 自動執行電腦回合", !ctx.units.length) : ""}
-        ${button("undo", "退回上一步", !this.history.length)}
+        ${this.#busy
+          ? button("stopAuto", "■ 停止")
+          : `${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
+             ${canRunPhase ? button("runPhase", "一鍵執行本階段", !ctx.units.length) : ""}
+             ${canAutoTurn ? button("autoTurn", "▶ 自動執行電腦回合", !ctx.units.length) : ""}
+             ${button("undo", "退回上一步", !this.history.length)}`}
       </div>
       ${quickBar}
       ${hints ? `<details style="margin-top:8px;max-height:220px;overflow:auto;"><summary>這個時機可能用得上（由你決定）</summary><ul>${hints}</ul></details>` : ""}`;
@@ -968,10 +1057,14 @@ export class OpponentApp extends ApplicationV2 {
       this.#clearPreview();
       this.next();
     });
+    content.querySelector("select[name=aiSpeed]").addEventListener("change", (ev) => {
+      this.stepDelayMs = Number(ev.target.value) || 1200;
+    });
   }
 
   /** @override */
   _onClose(options) {
+    this.#stopRequested = true;
     super._onClose(options);
     this.plan = null;
     this.#clearPreview();
@@ -988,6 +1081,11 @@ export class OpponentApp extends ApplicationV2 {
   }
   static #onAutoTurn() {
     return this.autoTurn();
+  }
+  static #onStopAuto() {
+    this.#stopRequested = true;
+    this.message = "正在停止…";
+    return this.render();
   }
   static #onSkip() {
     return this.skip();
