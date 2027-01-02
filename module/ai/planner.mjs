@@ -351,7 +351,7 @@ export function planMove(scene, docs, label, claimed = new Set()) {
  * Where should this unit be set up? `actor` is a unit of the computer's force;
  * `docs` are the tokens of it already on the scene. Places one token per living model.
  */
-export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set()) {
+export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set(), sideOverride = null) {
   const ppi = getPixelsPerInch(scene);
   const board = boardRect();
   const count = aliveModels(actor, docs);
@@ -364,7 +364,8 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
   };
   const box = getTokenBaseRadiiPx(probe, ppi);
   const radius = Math.max(box.rx, box.ry);
-  const side = actor.system.side;
+  const side = sideOverride || actor.system.side;
+  const sideLabel = side === "defender" ? "防守方" : "進攻方";
   const ignoreIds = new Set(docs.map((d) => d.id));
   const objectives = objectiveDocs(scene);
   const open = objectives.filter((o) => !claimed.has(o.id));
@@ -373,7 +374,7 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
   const inTerritory = (p) =>
     validateTokenPlacement({
       tokenDoc: probe, destX: Math.round(p.x - box.boxW / 2), destY: Math.round(p.y - box.boxH / 2),
-      ruleId: "deploy_phase", deploymentMode, otherDocs: Array.from(scene.tokens)
+      ruleId: "deploy_phase", deploymentMode, otherDocs: Array.from(scene.tokens), sideOverride: side
     }).ok;
 
   const grid = [];
@@ -408,16 +409,17 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
         type: "deploy",
         actorId: actor.id,
         name: label,
+        side,
         objectiveId: spot.o?.id ?? null,
         members,
         route: [{ x: spot.x, y: spot.y }],
         ends,
         radius,
         reason:
-          `部署 ${count} 個模型在己方領地` +
+          `部署 ${count} 個模型在${sideLabel}領地` +
           (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）。` : "。")
       };
     }
   }
-  return { type: "hold", name: label, reason: `部署區找不到放得下整組（${count} 個模型）的位置。` };
+  return { type: "hold", name: label, side, reason: `${sideLabel}部署區找不到放得下整組（${count} 個模型）的位置。` };
 }

@@ -62,31 +62,31 @@ export function computeDeploymentZones(mode = "horizontal", widthIn = SPEARHEAD_
     };
   }
 
-  // Horizontal (對邊部署): Top = Defender, Bottom = Attacker, Middle = 12" buffer (6" each side)
-  const midY = heightIn / 2;
-  const defBottom = Math.max(0, midY - half);
-  const atkTop = Math.min(heightIn, midY + half);
+  // Horizontal (對邊部署): Left = Defender (9"×22.4"), Right = Attacker (9"×22.4"), Middle = 12" buffer (6" each side of x=15")
+  const midX = widthIn / 2;
+  const defRight = Math.max(0, midX - half);
+  const atkLeft = Math.min(widthIn, midX + half);
   return {
     mode: "horizontal",
     defender: [
       { x: 0, y: 0 },
-      { x: widthIn, y: 0 },
-      { x: widthIn, y: defBottom },
-      { x: 0, y: defBottom }
-    ],
-    attacker: [
-      { x: 0, y: atkTop },
-      { x: widthIn, y: atkTop },
-      { x: widthIn, y: heightIn },
+      { x: defRight, y: 0 },
+      { x: defRight, y: heightIn },
       { x: 0, y: heightIn }
     ],
-    centerLine: [
-      { x: 0, y: midY },
-      { x: widthIn, y: midY }
+    attacker: [
+      { x: atkLeft, y: 0 },
+      { x: widthIn, y: 0 },
+      { x: widthIn, y: heightIn },
+      { x: atkLeft, y: heightIn }
     ],
-    normal: { x: 0, y: 1 },
-    defenderLabelPos: { x: widthIn * 0.5, y: defBottom * 0.45 },
-    attackerLabelPos: { x: widthIn * 0.5, y: atkTop + (heightIn - atkTop) * 0.55 }
+    centerLine: [
+      { x: midX, y: 0 },
+      { x: midX, y: heightIn }
+    ],
+    normal: { x: 1, y: 0 },
+    defenderLabelPos: { x: defRight * 0.5, y: heightIn * 0.5 },
+    attackerLabelPos: { x: atkLeft + (widthIn - atkLeft) * 0.5, y: heightIn * 0.5 }
   };
 }
 
@@ -212,8 +212,8 @@ export class DeploymentOverlay {
         });
 
       const defText = new PIXI.Text(
-        `防守方・可部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
-        labelStyle("#fecaca", 46)
+        mode === "horizontal" ? "防守方\n可部署區 (對邊)" : "防守方・可部署區 (斜邊)",
+        { ...labelStyle("#fecaca", mode === "horizontal" ? 42 : 46), align: "center" }
       );
       defText.anchor.set(0.5);
       defText.alpha = 0.88;
@@ -221,8 +221,8 @@ export class DeploymentOverlay {
       container.addChild(defText);
 
       const atkText = new PIXI.Text(
-        `進攻方・可部署區 (${mode === "diagonal" ? "斜邊" : "對邊"})`,
-        labelStyle("#bfdbfe", 46)
+        mode === "horizontal" ? "進攻方\n可部署區 (對邊)" : "進攻方・可部署區 (斜邊)",
+        { ...labelStyle("#bfdbfe", mode === "horizontal" ? 42 : 46), align: "center" }
       );
       atkText.anchor.set(0.5);
       atkText.alpha = 0.88;
@@ -235,6 +235,8 @@ export class DeploymentOverlay {
       bufText.position.set(((p0.x + p1.x) / 2) * ppi, ((p0.y + p1.y) / 2) * ppi);
       if (mode === "diagonal") {
         bufText.rotation = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      } else {
+        bufText.rotation = -Math.PI / 2;
       }
       container.addChild(bufText);
 

@@ -1357,7 +1357,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
               <label>④ 部署方式 Deployment（防守方選擇或擲骰隨機，確認後立即顯示可部署區域）</label>
               <select name="deployment">
                 <option value="random">🎲 擲骰隨機決定部署方式（1D6：單數對邊／雙數斜邊）</option>
-                <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（上下領土對峙，距中線單邊 6"／總寬 12" 緩衝帶）</option>
+                <option value="horizontal" ${curDeploy === "horizontal" ? "selected" : ""}>對邊部署 Horizontal（左右領土對峙，每方 9"×22.4"，距中線單邊 6"／總寬 12" 緩衝帶）</option>
                 <option value="diagonal" ${curDeploy === "diagonal" ? "selected" : ""}>斜邊部署 Diagonal（斜角領土對峙，斜向單邊 6"／總寬 12" 緩衝帶）</option>
               </select>
             </div>

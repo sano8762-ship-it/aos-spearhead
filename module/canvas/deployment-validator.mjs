@@ -155,7 +155,8 @@ export function validateTokenPlacement({
   destY,
   ruleId = "deploy_phase",
   deploymentMode = "horizontal",
-  otherDocs = []
+  otherDocs = [],
+  sideOverride = null
 }) {
   const rule = DEPLOYMENT_RULES[ruleId] || DEPLOYMENT_RULES.deploy_phase;
   const scene = tokenDoc?.parent;
@@ -196,9 +197,11 @@ export function validateTokenPlacement({
     reasons.push("底盤超出戰場範圍（30\" × 22.4\"）");
   }
 
+  const effectiveSide = sideOverride || actor.system?.side;
+
   // 2) Friendly territory check (wholly within)
   if (rule.friendlyTerritory) {
-    const side = actor.system?.side === "defender" ? "defender" : "attacker";
+    const side = effectiveSide === "defender" ? "defender" : "attacker";
     const zones = computeDeploymentZones(deploymentMode, widthIn, heightIn, 12);
     const poly = side === "defender" ? zones.defender : zones.attacker;
     const allInside = samplePts.every((p) => pointInPolygon(p.x, p.y, poly));

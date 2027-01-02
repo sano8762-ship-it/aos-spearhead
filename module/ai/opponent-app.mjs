@@ -37,6 +37,7 @@ export class OpponentApp extends ApplicationV2 {
   }
 
   folderId = "";
+  sideOverride = "auto";
   plan = null;
   message = "選擇電腦要指揮的軍團，再按「下一步」。";
   history = [];
@@ -59,6 +60,26 @@ export class OpponentApp extends ApplicationV2 {
     );
   }
 
+  /** Automatically place the AI on the opposite side of the player's placed units (defaults to defender). */
+  #resolveSide(scene, units) {
+    if (this.sideOverride === "defender" || this.sideOverride === "attacker") {
+      return this.sideOverride;
+    }
+    const aiActorIds = new Set(units.map((u) => u.id));
+    let playerAtk = 0;
+    let playerDef = 0;
+    for (const tok of scene?.tokens || []) {
+      const a = tok.actor;
+      if (!a || a.type !== "unit" || a.getFlag(SYSTEM_ID, "isBattlefieldToken")) continue;
+      if (aiActorIds.has(a.id)) continue;
+      if (a.system?.side === "defender") playerDef++;
+      else playerAtk++;
+    }
+    if (playerAtk > playerDef) return "defender";
+    if (playerDef > playerAtk) return "attacker";
+    return "defender";
+  }
+
   #context() {
     const scene = canvas.scene;
     if (!canvas.ready || !scene) return null;
@@ -66,7 +87,7 @@ export class OpponentApp extends ApplicationV2 {
     const state = BattleTrackerApp.getState(tableId);
     const phase = TURN_PHASES[state.phaseIndex ?? 0];
     const units = this.#units();
-    const side = units[0]?.system.side === "defender" ? "defender" : "attacker";
+    const side = this.#resolveSide(scene, units);
     const deploying = TokenMoveLimiter.isDeploymentPhase(scene);
     return { scene, tableId, state, phase, units, side, deploying };
   }
@@ -77,14 +98,14 @@ export class OpponentApp extends ApplicationV2 {
     return same.length > 1 ? `${actor.name}（第 ${same.indexOf(actor) + 1} 組）` : actor.name;
   }
 
-  /** Every living model is on the board and legally placed. */
+  /** Every living model is on the board and legally placed on the AI's resolved side. */
   #isDeployed(ctx, actor, docs) {
     if (!docs.length || docs.length < aliveModels(actor, docs)) return false;
     const otherDocs = Array.from(ctx.scene.tokens);
     return docs.every((token) =>
       validateTokenPlacement({
         tokenDoc: token, destX: token.x, destY: token.y, ruleId: "deploy_phase",
-        deploymentMode: ctx.state.deployment, otherDocs
+        deploymentMode: ctx.state.deployment, otherDocs, sideOverride: ctx.side
       }).ok
     );
   }
@@ -97,7 +118,7 @@ export class OpponentApp extends ApplicationV2 {
     const { scene, state, phase, units, side } = ctx;
 
     const moving = phase.id === "movement" && state.activeSide === side;
-    const key = moving ? `${scene.id}:${state.round}:${state.turnInRound}` : `${scene.id}:deploy`;
+    const key = moving ? `${scene.id}:${state.round}:${state.turnInRound}` : `${scene.id}:deploy:${side}`;
     if (key !== this.#turnKey) {
       this.#turnKey = key;
       this.#done.clear();
@@ -109,7 +130,7 @@ export class OpponentApp extends ApplicationV2 {
         if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
         const docs = squadTokens(scene, actor.id);
         if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
-        const plan = planDeployment(scene, actor, docs, this.#label(actor, units), state.deployment, claimed());
+        const plan = planDeployment(scene, actor, docs, this.#label(actor, units), state.deployment, claimed(), side);
         return { plan, unitId: actor.id };
       }
       return { message: "部署完畢。增援單位（若有）請你自行處理。進入移動階段後再按「下一步」。" };
@@ -178,6 +199,11 @@ export class OpponentApp extends ApplicationV2 {
     const record = { type: plan.type, unitId: plan.unitId, sceneId: scene.id, members: [] };
 
     if (plan.type === "deploy") {
+      const actor = game.actors.get(plan.actorId);
+      if (actor && plan.side && actor.system.side !== plan.side) {
+        record.prevSide = actor.system.side;
+        await actor.update({ "system.side": plan.side });
+      }
       const moved = plan.members.filter((m) => m.tokenId);
       if (moved.length) {
         await scene.updateEmbeddedDocuments(
@@ -185,7 +211,6 @@ export class OpponentApp extends ApplicationV2 {
         );
         record.members.push(...moved.map((m) => ({ tokenId: m.tokenId, from: m.from })));
       }
-      const actor = game.actors.get(plan.actorId);
       const numbered = plan.members.length > 1;
       const added = [];
       for (const [i, m] of plan.members.entries()) {
@@ -247,6 +272,10 @@ export class OpponentApp extends ApplicationV2 {
         );
       }
       for (const m of present) if (m.turnState) await scene.tokens.get(m.tokenId).actor.update(m.turnState);
+    }
+    if (record.prevSide) {
+      const actor = game.actors.get(record.unitId);
+      if (actor) await actor.update({ "system.side": record.prevSide });
     }
     this.#done.delete(record.unitId);
     this.plan = null;
@@ -321,6 +350,15 @@ export class OpponentApp extends ApplicationV2 {
     const options = OpponentApp.forceFolders()
       .map((f) => `<option value="${f.id}" ${f.id === this.folderId ? "selected" : ""}>${esc(f.name)}</option>`)
       .join("");
+    const ctx = this.#context();
+    const resolvedLabel = ctx?.side === "attacker" ? "進攻方（右／右下）" : "防守方（左／左上）";
+    const sideOptions = [
+      ["auto", `自動（玩家對面 → ${resolvedLabel}）`],
+      ["defender", "防守方 Defender（左側／左上）"],
+      ["attacker", "進攻方 Attacker（右側／右下）"]
+    ]
+      .map(([v, lbl]) => `<option value="${v}" ${v === this.sideOverride ? "selected" : ""}>${lbl}</option>`)
+      .join("");
     const plan = this.plan;
     const verb = { deploy: "部署", move: "移動", hold: "不移動" }[plan?.type];
     const button = (action, label, disabled = false) =>
@@ -330,6 +368,7 @@ export class OpponentApp extends ApplicationV2 {
       .join("");
     return `
       <div class="form-group"><label>電腦的軍團</label><select name="folder"><option value="">— 請選擇 —</option>${options}</select></div>
+      <div class="form-group"><label>電腦陣營</label><select name="aiSide">${sideOptions}</select></div>
       ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
       <div style="display:flex;gap:6px;">
         ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
@@ -349,6 +388,15 @@ export class OpponentApp extends ApplicationV2 {
       this.#turnKey = "";
       this.#clearPreview();
       this.message = "按「下一步」讓電腦規劃。";
+      this.render();
+    });
+    content.querySelector("select[name=aiSide]").addEventListener("change", (ev) => {
+      this.sideOverride = ev.target.value || "auto";
+      this.plan = null;
+      this.#done.clear();
+      this.#turnKey = "";
+      this.#clearPreview();
+      this.message = "已切換電腦陣營，按「下一步」重新規劃。";
       this.render();
     });
   }
