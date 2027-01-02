@@ -162,6 +162,7 @@ export class RoundPhaseHud {
           <button type="button" class="aos-hud-btn purple" data-aos-hud="endTurn" title="結束本方回合（下半回合結束後自動進入下一輪並擲骰抽牌）">
             <i class="fa-solid fa-forward-step"></i> 結束回合
           </button>
+          ${game.user.isGM ? `<button type="button" class="aos-hud-btn subtle" data-aos-hud="opponent" title="電腦對手（規則型，逐步確認）"><i class="fa-solid fa-robot"></i></button>` : ""}
           <button type="button" class="aos-hud-btn subtle" data-aos-hud="openTracker" title="開啟完整戰局與手牌面板">
             <i class="fa-solid fa-chess-rook"></i>
           </button>
@@ -205,6 +206,8 @@ export class RoundPhaseHud {
         const tid = TableManager.getUserTableId();
         if (act === "toggleCollapse") {
           RoundPhaseHud.toggleCollapse();
+        } else if (act === "opponent") {
+          game.aosSpearhead.openOpponent();
         } else if (act === "openTracker") {
           BattleTrackerApp.open(tid);
         } else if (act === "setPhase") {

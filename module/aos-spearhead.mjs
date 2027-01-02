@@ -35,6 +35,7 @@ import { RoundPhaseHud } from "./apps/round-hud.mjs";
 import { TabbedChatManager } from "./chat/chat-tabs.mjs";
 import { registerTrustedQueries } from "./utils/trusted-actions.mjs";
 import { registerPlayerQueries } from "./utils/player-actions.mjs";
+import { OpponentApp } from "./ai/opponent-app.mjs";
 
 /**
  * Ensure common comparison Handlebars helpers exist across all Foundry VTT v14 configurations.
@@ -70,6 +71,7 @@ Hooks.once("init", () => {
   game.aosSpearhead = {
     openTracker: (tableId) => BattleTrackerApp.open(tableId),
     openTableLobby: () => TableManagerApp.open(),
+    openOpponent: () => OpponentApp.open(),
     setActiveTable: (tableId, opts) => TableManager.setMyActiveTable(tableId, opts),
     openDataPackManager: () => DataPackManager.open(),
     openRulesJournal: () => RulesJournalManager.ensureCoreRulebook({ openAfter: true }),

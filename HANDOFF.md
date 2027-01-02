@@ -53,6 +53,7 @@
 | `module/canvas/deployment-validator.mjs` | 部署階段與增援（含 6 種特殊增援規則）合規檢核 |
 | `module/canvas/measurement.mjs` | 毫米轉英吋換算、邊緣對邊緣測距、目標點控制判定 |
 | `module/canvas/squad-drop.mjs` | 多模型單位拖曳上場時可選擇一次放置隻數 |
+| `module/ai/planner.mjs` / `opponent-app.mjs` | 電腦對手第一步（未發版）：GM 專用視窗（頂部列機器人按鈕 / `game.aosSpearhead.openOpponent()`），規則型規劃部署、移動、搶目標點，逐步確認、可退回；技能與手牌只提示；不撤退、不射擊、不衝鋒、不戰鬥、不處理增援 |
 | `module/chat/chat-tabs.mjs` | 分桌聊天分頁（`本桌戰報` / `跨桌聊天` / `綜合` / GM `全桌`），已修正窄側邊欄裁切 |
 | `module/data/actor-models.mjs` / `item-models.mjs` | DataModels（注意單位底盤使用 `system.base.preset/widthMm/heightMm`） |
 | `module/documents/actor.mjs` / `item.mjs` | Actor/Item 文件方法（增援、武器結算、能力發動） |
