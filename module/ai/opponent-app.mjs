@@ -8,7 +8,7 @@ import { BattleTrackerApp } from "../apps/battle-tracker.mjs";
 import { DataPackManager } from "../apps/datapack-manager.mjs";
 import { TokenMoveLimiter } from "../canvas/move-limiter.mjs";
 import { validateTokenPlacement } from "../canvas/deployment-validator.mjs";
-import { planDeployment, planMove, isUnitToken } from "./planner.mjs";
+import { planDeployment, planMove, squadTokens, aliveModels } from "./planner.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
@@ -71,16 +71,22 @@ export class OpponentApp extends ApplicationV2 {
     return { scene, tableId, state, phase, units, side, deploying };
   }
 
-  #tokenOf(scene, actor) {
-    return scene.tokens.find((t) => t.actorId === actor.id) ?? null;
+  /** Units of the same name are told apart by group number. */
+  #label(actor, units) {
+    const same = units.filter((a) => a.name === actor.name);
+    return same.length > 1 ? `${actor.name}（第 ${same.indexOf(actor) + 1} 組）` : actor.name;
   }
 
-  #isDeployed(ctx, actor, token) {
-    if (!token) return false;
-    return validateTokenPlacement({
-      tokenDoc: token, destX: token.x, destY: token.y, ruleId: "deploy_phase",
-      deploymentMode: ctx.state.deployment, otherDocs: Array.from(ctx.scene.tokens)
-    }).ok;
+  /** Every living model is on the board and legally placed. */
+  #isDeployed(ctx, actor, docs) {
+    if (!docs.length || docs.length < aliveModels(actor, docs)) return false;
+    const otherDocs = Array.from(ctx.scene.tokens);
+    return docs.every((token) =>
+      validateTokenPlacement({
+        tokenDoc: token, destX: token.x, destY: token.y, ruleId: "deploy_phase",
+        deploymentMode: ctx.state.deployment, otherDocs
+      }).ok
+    );
   }
 
   /** The next unit that needs a decision, as a plan; or a message saying why there is none. */
@@ -101,9 +107,10 @@ export class OpponentApp extends ApplicationV2 {
     if (ctx.deploying) {
       for (const actor of units) {
         if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
-        const token = this.#tokenOf(scene, actor);
-        if (this.#isDeployed(ctx, actor, token)) continue;
-        return { plan: planDeployment(scene, actor, token, state.deployment, claimed()), unitId: actor.id };
+        const docs = squadTokens(scene, actor.id);
+        if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
+        const plan = planDeployment(scene, actor, docs, this.#label(actor, units), state.deployment, claimed());
+        return { plan, unitId: actor.id };
       }
       return { message: "部署完畢。增援單位（若有）請你自行處理。進入移動階段後再按「下一步」。" };
     }
@@ -119,9 +126,9 @@ export class OpponentApp extends ApplicationV2 {
 
     for (const actor of units) {
       if (this.#done.has(actor.id)) continue;
-      const token = this.#tokenOf(scene, actor);
-      if (!token || !isUnitToken(token) || token.actor.system.turnState?.moved) continue;
-      return { plan: planMove(scene, token, claimed()), unitId: actor.id };
+      const docs = squadTokens(scene, actor.id);
+      if (!docs.length || docs.some((d) => d.actor.system.turnState?.moved)) continue;
+      return { plan: planMove(scene, docs, this.#label(actor, units), claimed()), unitId: actor.id };
     }
     return { message: "本回合能移動的單位都處理完了。" };
   }
@@ -150,7 +157,7 @@ export class OpponentApp extends ApplicationV2 {
       const fresh = this.#computePlan();
       const same =
         fresh.plan && fresh.unitId === shown.unitId && fresh.plan.type === shown.type &&
-        JSON.stringify(fresh.plan.waypoints ?? fresh.plan.position) === JSON.stringify(shown.waypoints ?? shown.position);
+        JSON.stringify(fresh.plan.members) === JSON.stringify(shown.members);
       if (!same) {
         await this.next();
         ui.notifications.warn("場面有變動，已重新規劃。請再看一次後確認。");
@@ -168,30 +175,50 @@ export class OpponentApp extends ApplicationV2 {
   async #execute(plan) {
     const scene = canvas.scene;
     const bypass = { aosBypassMoveLimit: true };
-    const record = { type: plan.type, unitId: plan.unitId, sceneId: scene.id, tokenId: plan.tokenId, from: plan.from };
+    const record = { type: plan.type, unitId: plan.unitId, sceneId: scene.id, members: [] };
 
     if (plan.type === "deploy") {
-      if (plan.tokenId) {
-        await scene.updateEmbeddedDocuments("Token", [{ _id: plan.tokenId, ...plan.position }], { ...bypass, animate: false });
-      } else {
-        const proto = await game.actors.get(plan.actorId).getTokenDocument(plan.position, { parent: scene });
-        const [created] = await scene.createEmbeddedDocuments("Token", [proto.toObject()]);
-        record.tokenId = created.id;
-        record.created = true;
+      const moved = plan.members.filter((m) => m.tokenId);
+      if (moved.length) {
+        await scene.updateEmbeddedDocuments(
+          "Token", moved.map((m) => ({ _id: m.tokenId, ...m.position })), { ...bypass, animate: false }
+        );
+        record.members.push(...moved.map((m) => ({ tokenId: m.tokenId, from: m.from })));
+      }
+      const actor = game.actors.get(plan.actorId);
+      const numbered = plan.members.length > 1;
+      const added = [];
+      for (const [i, m] of plan.members.entries()) {
+        if (m.tokenId) continue;
+        const data = { ...m.position };
+        if (numbered) data.name = `${plan.name} #${i + 1}`;
+        added.push((await actor.getTokenDocument(data, { parent: scene })).toObject());
+      }
+      if (added.length) {
+        const created = await scene.createEmbeddedDocuments("Token", added);
+        record.members.push(...created.map((t) => ({ tokenId: t.id, created: true })));
       }
     } else if (plan.type === "move") {
-      const token = scene.tokens.get(plan.tokenId);
-      const t = token.actor.system.turnState ?? {};
-      record.turnState = {
-        "system.turnState.moved": Boolean(t.moved),
-        "system.turnState.moveCapMode": t.moveCapMode ?? "",
-        "system.turnState.moveCapOverride": t.moveCapOverride ?? 0
-      };
+      const tokens = plan.members.map((m) => scene.tokens.get(m.tokenId));
+      record.members = plan.members.map((m, i) => {
+        const t = tokens[i].actor.system.turnState ?? {};
+        return {
+          tokenId: m.tokenId,
+          from: m.from,
+          turnState: {
+            "system.turnState.moved": Boolean(t.moved),
+            "system.turnState.moveCapMode": t.moveCapMode ?? "",
+            "system.turnState.moveCapOverride": t.moveCapOverride ?? 0
+          }
+        };
+      });
       // A run or charge already granted to this unit keeps its own allowance
-      if (!t.moveCapOverride) await token.actor.performNormalMove();
-      await token.move(plan.waypoints, { ...bypass, autoRotate: false, showRuler: false });
+      if (!tokens.some((t) => t.actor.system.turnState?.moveCapOverride)) await tokens[0].actor.performNormalMove();
+      await Promise.all(
+        plan.members.map((m, i) => tokens[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
+      );
       await this.#settle();
-      await token.actor.update({ "system.turnState.moved": true });
+      for (const token of tokens) await token.actor.update({ "system.turnState.moved": true });
     }
     this.history.push(record);
   }
@@ -203,19 +230,23 @@ export class OpponentApp extends ApplicationV2 {
     return this.next();
   }
 
-  /** Put the last executed token back where it was. */
+  /** Put the last executed unit back where it was. */
   async undo() {
     await this.#settle();
     const record = this.history.pop();
     if (!record) return;
     const scene = game.scenes.get(record.sceneId);
-    const token = scene?.tokens.get(record.tokenId);
-    if (token) {
-      if (record.created) await scene.deleteEmbeddedDocuments("Token", [token.id]);
-      else if (record.from) {
-        await scene.updateEmbeddedDocuments("Token", [{ _id: token.id, ...record.from }], { aosBypassMoveLimit: true, animate: false });
+    if (scene) {
+      const present = record.members.filter((m) => scene.tokens.get(m.tokenId));
+      const created = present.filter((m) => m.created).map((m) => m.tokenId);
+      if (created.length) await scene.deleteEmbeddedDocuments("Token", created);
+      const back = present.filter((m) => !m.created && m.from);
+      if (back.length) {
+        await scene.updateEmbeddedDocuments(
+          "Token", back.map((m) => ({ _id: m.tokenId, ...m.from })), { aosBypassMoveLimit: true, animate: false }
+        );
       }
-      if (record.turnState) await token.actor.update(record.turnState);
+      for (const m of present) if (m.turnState) await scene.tokens.get(m.tokenId).actor.update(m.turnState);
     }
     this.#done.delete(record.unitId);
     this.plan = null;
@@ -236,7 +267,6 @@ export class OpponentApp extends ApplicationV2 {
     const g = new PIXI.Graphics();
     g.eventMode = "none";
     const [first, ...rest] = plan.route;
-    const end = plan.route.at(-1);
     const path = () => {
       g.moveTo(first.x, first.y);
       for (const p of rest) g.lineTo(p.x, p.y);
@@ -244,15 +274,19 @@ export class OpponentApp extends ApplicationV2 {
     if (typeof g.lineStyle === "function" && typeof g.beginFill === "function") {
       g.lineStyle(8, 0x00e5ff, 0.9);
       path();
-      g.beginFill(0x00e5ff, 0.25);
-      g.drawCircle(end.x, end.y, plan.radius);
-      g.endFill();
+      for (const end of plan.ends) {
+        g.beginFill(0x00e5ff, 0.25);
+        g.drawCircle(end.x, end.y, plan.radius);
+        g.endFill();
+      }
     } else {
       path();
       g.stroke({ width: 8, color: 0x00e5ff, alpha: 0.9 });
-      g.circle(end.x, end.y, plan.radius);
-      g.fill({ color: 0x00e5ff, alpha: 0.25 });
-      g.stroke({ width: 8, color: 0x00e5ff, alpha: 0.9 });
+      for (const end of plan.ends) {
+        g.circle(end.x, end.y, plan.radius);
+        g.fill({ color: 0x00e5ff, alpha: 0.25 });
+        g.stroke({ width: 4, color: 0x00e5ff, alpha: 0.9 });
+      }
     }
     this.#preview = canvas.interface.addChild(g);
   }
@@ -270,7 +304,7 @@ export class OpponentApp extends ApplicationV2 {
     for (const actor of ctx.units) {
       for (const item of actor.items) {
         if (item.type === "ability" && item.system.timing === timing) {
-          out.push({ name: `${actor.name}：${item.name}`, text: strip(item.system.effect) });
+          out.push({ name: `${this.#label(actor, ctx.units)}：${item.name}`, text: strip(item.system.effect) });
         }
       }
     }

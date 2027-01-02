@@ -2,7 +2,9 @@
  * Rule-based computer opponent, step 1: where to deploy and where to move.
  * Plans only; `opponent-app.mjs` shows a plan and executes it after the GM confirms.
  *
- * A unit is one token. Bases are treated as circles of their longer radius (safe for ovals).
+ * A unit is every token of one unit actor on the scene, one per model. It is set up in the
+ * system's squad formation and moves as a rigid body, so it keeps that shape.
+ * Bases are treated as circles of their longer radius (safe for ovals).
  * No rule values are introduced here: move, control score, contest range, combat range and
  * deployment zones all come from the unit, the objective marker or the system constants.
  */
@@ -11,6 +13,7 @@ import { getPixelsPerInch, measureEdgeToEdgeInches } from "../canvas/measurement
 import { getTokenBaseRadiiPx, getUnitMoveAllowance } from "../canvas/move-limiter.mjs";
 import { getTerrainWorldPolygon, isPointInPolygon, closestPointOnSegment } from "../canvas/terrain-geometry.mjs";
 import { validateTokenPlacement } from "../canvas/deployment-validator.mjs";
+import { computeSquadFormationOffsets } from "../canvas/squad-drop.mjs";
 
 /** Pixels kept between bases and walls, so integer token positions never touch. */
 const GAP = 2;
@@ -21,7 +24,12 @@ const isAlive = (actor) =>
 export const isUnitToken = (doc) =>
   doc?.actor?.type === "unit" && !doc.actor.getFlag(SYSTEM_ID, "isBattlefieldToken") && isAlive(doc.actor);
 
-const controlScore = (actor) => Number(actor.system.totalControlScore || actor.system.control || 0);
+/** Living model tokens of a unit actor on this scene. */
+export const squadTokens = (scene, actorId) => scene.tokens.filter((t) => t.actorId === actorId && isUnitToken(t));
+
+/** Models still alive: damage may have been recorded on the actor or on one of its tokens. */
+export const aliveModels = (actor, tokens) =>
+  Math.max(0, Math.min(...[actor, ...tokens.map((t) => t.actor)].map((a) => Number(a.system.models?.value ?? 1))));
 
 export const isFlying = (actor) => /\bFLY\b|飛行/i.test((actor.system.keywords || []).join(" "));
 
@@ -60,14 +68,15 @@ function segPolygonDist(a, b, poly) {
 }
 
 /**
- * Everything a base of `radius` must stay clear of.
- * `enemySide` marks units whose combat range may not be entered while moving.
+ * Everything a unit must stay clear of. `offsets` are its models' places relative to the
+ * point being planned; each base of `radius` is tested on its own.
+ * `keepOutOfCombat` keeps the unit outside enemy combat range while moving.
  */
-function buildObstacles({ scene, ppi, radius, ignoreId, fly = false, mySide = "", keepOutOfCombat = false }) {
+function buildObstacles({ scene, ppi, radius, offsets, ignoreIds, fly = false, mySide = "", keepOutOfCombat = false }) {
   const walls = [];
   const circles = [];
   for (const doc of scene.tokens) {
-    if (doc.id === ignoreId) continue;
+    if (ignoreIds.has(doc.id)) continue;
     if (doc.actor?.type === "terrain") {
       if (!fly) walls.push(getTerrainWorldPolygon(doc, ppi));
     } else if (isUnitToken(doc)) {
@@ -77,22 +86,33 @@ function buildObstacles({ scene, ppi, radius, ignoreId, fly = false, mySide = ""
     }
   }
   const board = boardRect();
+  /** Radius of the circle around the planned point that holds every base */
+  const spread = Math.max(...offsets.map((o) => Math.hypot(o.x, o.y)));
+  const at = (p, o) => ({ x: p.x + o.x, y: p.y + o.y });
   const inBoard = (p) =>
     p.x >= board.x + radius &&
     p.y >= board.y + radius &&
     p.x <= board.x + board.width - radius &&
     p.y <= board.y + board.height - radius;
-  /** Can the base travel in a straight line from `a` to `b`? */
   // A base that already sits inside the safety gap (hand-dragged, or rounded) may only move away
+  const circleClear = (a, b, c) => segPointDist(a, b, c) >= Math.min(c.dist, Math.hypot(a.x - c.x, a.y - c.y)) - 1e-6;
+  const wallClear = (a, b, poly) =>
+    segPolygonDist(a, b, poly) >= Math.min(radius + GAP, segPolygonDist(a, a, poly)) - 1e-6;
+  /** Can the unit travel in a straight line from `a` to `b`? */
   const clear = (a, b) =>
-    inBoard(b) &&
-    circles.every((c) => segPointDist(a, b, c) >= Math.min(c.dist, Math.hypot(a.x - c.x, a.y - c.y)) - 1e-6) &&
-    walls.every((poly) => segPolygonDist(a, b, poly) >= Math.min(radius + GAP, segPolygonDist(a, a, poly)) - 1e-6);
+    offsets.every((o) => inBoard(at(b, o))) &&
+    circles.every((c) => segPointDist(a, b, c) >= c.dist + spread || offsets.every((o) => circleClear(at(a, o), at(b, o), c))) &&
+    walls.every((poly) => segPolygonDist(a, b, poly) >= radius + GAP + spread || offsets.every((o) => wallClear(at(a, o), at(b, o), poly)));
   const free = (p) =>
-    inBoard(p) &&
-    circles.every((c) => Math.hypot(p.x - c.x, p.y - c.y) >= c.dist) &&
-    walls.every((poly) => segPolygonDist(p, p, poly) >= radius + GAP);
-  return { walls, circles, clear, free };
+    offsets.every((o) => {
+      const q = at(p, o);
+      return (
+        inBoard(q) &&
+        circles.every((c) => Math.hypot(q.x - c.x, q.y - c.y) >= c.dist) &&
+        walls.every((poly) => segPolygonDist(q, q, poly) >= radius + GAP)
+      );
+    });
+  return { walls, circles, spread, clear, free };
 }
 
 const ring = (c, r, count) =>
@@ -156,20 +176,30 @@ export const objectiveDocs = (scene) =>
 const contestRange = (objective) =>
   Number(objective.actor.system.contestRangeInches ?? SPEARHEAD_BOARD.objectiveContestInches);
 
-const inRangeAt = (objective, doc, center, ppi) =>
-  (Math.hypot(center.x - centerOf(objective, ppi).x, center.y - centerOf(objective, ppi).y) -
-    radiusOf(objective, ppi) -
-    radiusOf(doc, ppi)) / ppi <= contestRange(objective);
+const inRangeAt = (objective, center, radius, ppi) => {
+  const o = centerOf(objective, ppi);
+  return (Math.hypot(center.x - o.x, center.y - o.y) - radiusOf(objective, ppi) - radius) / ppi <= contestRange(objective);
+};
 
-/** Control scores at an objective, not counting `exceptId`. */
+/** Control scores at an objective, counted as the system counts them, not counting unit `exceptId`. */
 function scoresAt(scene, objective, side, exceptId) {
+  const placed = new Map();
+  for (const doc of scene.tokens) placed.set(doc.actorId, (placed.get(doc.actorId) ?? 0) + 1);
+  const bonus = new Set();
   let mine = 0;
   let theirs = 0;
   for (const doc of scene.tokens) {
-    if (doc.id === exceptId || !isUnitToken(doc)) continue;
+    if (doc.actorId === exceptId || !isUnitToken(doc)) continue;
     if (measureEdgeToEdgeInches(objective, doc) > contestRange(objective) + 0.03) continue;
-    if (doc.actor.system.side === side) mine += controlScore(doc.actor);
-    else theirs += controlScore(doc.actor);
+    const sys = doc.actor.system;
+    let score = sys.totalControlScore || 0;
+    if (placed.get(doc.actorId) > 1 || !sys.base?.tokenRepresentsUnit) {
+      score = sys.control || 0;
+      if (!bonus.has(doc.actorId)) score += sys.turnState?.controlBonus || 0;
+      bonus.add(doc.actorId);
+    }
+    if (sys.side === side) mine += Math.max(0, score);
+    else theirs += Math.max(0, score);
   }
   return { mine, theirs };
 }
@@ -178,32 +208,43 @@ const inches = (px, ppi) => (px / ppi).toFixed(1);
 const shortName = (objective) => objective.name.split(" — ")[0];
 
 /**
- * Where should this unit move? `claimed` holds ids of objectives other friendly units
- * are already heading to this turn.
- * Returns `{ type: "move", waypoints, ... }` or `{ type: "hold", reason }`.
+ * Where should this unit move? `docs` are its model tokens. `claimed` holds ids of objectives
+ * other friendly units are already heading to this turn.
+ * Returns `{ type: "move", members, ... }` or `{ type: "hold", reason }`.
  */
-export function planMove(scene, doc, claimed = new Set()) {
+export function planMove(scene, docs, label, claimed = new Set()) {
   const ppi = getPixelsPerInch(scene);
-  const actor = doc.actor;
+  const actor = docs[0].actor;
+  const actorId = docs[0].actorId;
   const side = actor.system.side;
-  const hold = (reason, objectiveId = null) => ({ type: "hold", tokenId: doc.id, name: doc.name, reason, objectiveId });
+  const hold = (reason, objectiveId = null) => ({ type: "hold", name: label, reason, objectiveId });
 
-  const engaged = scene.tokens.find(
-    (o) =>
-      isUnitToken(o) &&
-      o.actor.system.side !== side &&
-      measureEdgeToEdgeInches(doc, o) <= SPEARHEAD_BOARD.combatRangeInches
-  );
-  if (engaged) return hold(`與「${engaged.name}」處於近戰，第一版不自動撤退。`);
+  for (const doc of docs) {
+    const engaged = scene.tokens.find(
+      (o) =>
+        isUnitToken(o) &&
+        o.actor.system.side !== side &&
+        measureEdgeToEdgeInches(doc, o) <= SPEARHEAD_BOARD.combatRangeInches
+    );
+    if (engaged) return hold(`與「${engaged.name}」處於近戰，第一版不自動撤退。`);
+  }
 
   const objectives = objectiveDocs(scene);
   if (!objectives.length) return hold("場上沒有目標點。");
 
-  const radius = radiusOf(doc, ppi);
-  const start = centerOf(doc, ppi);
+  const radius = Math.max(...docs.map((d) => radiusOf(d, ppi)));
+  const centers = docs.map((d) => centerOf(d, ppi));
+  const start = {
+    x: centers.reduce((n, c) => n + c.x, 0) / centers.length,
+    y: centers.reduce((n, c) => n + c.y, 0) / centers.length
+  };
+  const offsets = centers.map((c) => ({ x: c.x - start.x, y: c.y - start.y }));
+  /** How many models would contest the objective with the unit at `p` */
+  const count = (o, p) => offsets.filter((f) => inRangeAt(o, { x: p.x + f.x, y: p.y + f.y }, radius, ppi)).length;
+
   const view = objectives.map((o) => {
-    const s = scoresAt(scene, o, side, doc.id);
-    return { o, ...s, here: inRangeAt(o, doc, start, ppi), center: centerOf(o, ppi) };
+    const s = scoresAt(scene, o, side, actorId);
+    return { o, ...s, here: count(o, start), center: centerOf(o, ppi) };
   });
 
   const needed = view.find((v) => v.here && v.mine <= v.theirs);
@@ -212,17 +253,20 @@ export function planMove(scene, doc, claimed = new Set()) {
   }
 
   const obstacles = buildObstacles({
-    scene, ppi, radius, ignoreId: doc.id, fly: isFlying(actor), mySide: side, keepOutOfCombat: true
+    scene, ppi, radius, offsets, ignoreIds: new Set(docs.map((d) => d.id)),
+    fly: isFlying(actor), mySide: side, keepOutOfCombat: true
   });
+  const { spread } = obstacles;
 
-  // Turning points: around wall corners and other bases
+  // Turning points: around wall corners and other bases, far enough out for the whole unit
   const corners = [];
-  for (const poly of obstacles.walls) for (const v of poly) corners.push(...ring(v, (radius + GAP) * 1.15, 8));
-  for (const c of obstacles.circles) corners.push(...ring(c, c.dist * 1.1, 8));
+  for (const poly of obstacles.walls) for (const v of poly) corners.push(...ring(v, (radius + spread + GAP) * 1.15, 8));
+  for (const c of obstacles.circles) corners.push(...ring(c, (c.dist + spread) * 1.05, 8));
 
   const goals = view.map((v) => {
     const reach = contestRange(v.o) * ppi + radiusOf(v.o, ppi) + radius - GAP;
-    return [1, 0.75, 0.5].flatMap((f) => ring(v.center, reach * f, 24)).filter(obstacles.free);
+    const radii = [reach * 0.5, reach, reach + spread * 0.7];
+    return [v.center, ...radii.flatMap((r) => ring(v.center, r, 16))].filter((p) => count(v.o, p) && obstacles.free(p));
   });
 
   const nodes = [...corners.filter(obstacles.free), ...goals.flat()];
@@ -230,8 +274,15 @@ export function planMove(scene, doc, claimed = new Set()) {
 
   const budget = Math.max(0, Number(getUnitMoveAllowance(actor).maxInches) || 0) * ppi - GAP;
   const options = view.map((v, i) => {
+    // Reachable this turn first, then as many models in range as possible, then the shorter way
+    const rank = (g) => [paths.length(g) > budget ? 1 : 0, paths.length(g) > budget ? 0 : -count(v.o, g), paths.length(g)];
+    const better = (a, b) => {
+      const x = rank(a);
+      const y = rank(b);
+      return (x[0] - y[0] || x[1] - y[1] || x[2] - y[2]) < 0;
+    };
     let target = null;
-    for (const g of goals[i]) if (paths.length(g) < (target ? paths.length(target) : Infinity)) target = g;
+    for (const g of goals[i]) if (paths.length(g) < Infinity && (!target || better(g, target))) target = g;
     let partial = false;
     if (!target) {
       // No clear way into range: get as close as the graph allows
@@ -252,16 +303,23 @@ export function planMove(scene, doc, claimed = new Set()) {
       a.length - b.length
   );
   const best = pool[0];
-  if (!best) return hold("沒有可走的路。");
-  if (best.here && !best.partial) {
+  if (!best) return hold("整組沒有可走的路（可能被擋住，或隊形太寬過不去）。");
+  // Stay put unless moving brings more models into range
+  if (best.here && !best.partial && (best.length > budget || count(best.o, best.target) <= best.here)) {
     return hold(`已在${shortName(best.o)}的控制範圍內。`, best.o.id);
   }
 
   const route = truncatePath(start, paths.pathTo(best.target), budget);
-  if (!route.length) return hold("移動力不足以前進。");
+  if (!route.length) return hold("移動力不足以前進，或整組被擋住。");
 
-  const box = getTokenBaseRadiiPx(doc, ppi);
-  const waypoints = route.map((p) => ({ x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }));
+  const members = docs.map((doc, i) => {
+    const box = getTokenBaseRadiiPx(doc, ppi);
+    const waypoints = route.map((p) => ({
+      x: Math.round(p.x + offsets[i].x - box.boxW / 2),
+      y: Math.round(p.y + offsets[i].y - box.boxH / 2)
+    }));
+    return { tokenId: doc.id, from: { x: doc.x, y: doc.y }, waypoints };
+  });
   let walked = 0;
   let from = start;
   for (const p of route) {
@@ -273,18 +331,17 @@ export function planMove(scene, doc, claimed = new Set()) {
   const reason =
     `前往${shortName(best.o)}（目前控制分數 我方 ${best.mine}、對手 ${best.theirs}）。` +
     (arrives
-      ? `走 ${inches(walked, ppi)}" 進入控制範圍${detour}。`
-      : `本回合走 ${inches(walked, ppi)}" 靠近${detour}${best.partial ? "；目前沒有能進入範圍的路" : ""}。`);
+      ? `整組走 ${inches(walked, ppi)}"，${count(best.o, route.at(-1))}/${docs.length} 個模型進入控制範圍${detour}。`
+      : `本回合整組走 ${inches(walked, ppi)}" 靠近${detour}${best.partial ? "；目前沒有能進入範圍的路" : ""}。`);
 
   return {
     type: "move",
-    tokenId: doc.id,
-    name: doc.name,
+    name: label,
     objectiveId: best.o.id,
-    from: { x: doc.x, y: doc.y },
+    members,
     route: [start, ...route],
+    ends: offsets.map((f) => ({ x: route.at(-1).x + f.x, y: route.at(-1).y + f.y })),
     radius,
-    waypoints,
     distanceInches: walked / ppi,
     reason
   };
@@ -292,63 +349,75 @@ export function planMove(scene, doc, claimed = new Set()) {
 
 /**
  * Where should this unit be set up? `actor` is a unit of the computer's force;
- * `token` is its token when one is already on the scene.
+ * `docs` are the tokens of it already on the scene. Places one token per living model.
  */
-export function planDeployment(scene, actor, token, deploymentMode, claimed = new Set()) {
+export function planDeployment(scene, actor, docs, label, deploymentMode, claimed = new Set()) {
   const ppi = getPixelsPerInch(scene);
   const board = boardRect();
+  const count = aliveModels(actor, docs);
   const probe = {
-    id: token?.id ?? null,
+    id: null,
     parent: scene,
     actor,
-    width: token?.width ?? actor.prototypeToken.width,
-    height: token?.height ?? actor.prototypeToken.height
+    width: docs[0]?.width ?? actor.prototypeToken.width,
+    height: docs[0]?.height ?? actor.prototypeToken.height
   };
   const box = getTokenBaseRadiiPx(probe, ppi);
   const radius = Math.max(box.rx, box.ry);
   const side = actor.system.side;
-  const obstacles = buildObstacles({ scene, ppi, radius, ignoreId: probe.id, mySide: side });
+  const ignoreIds = new Set(docs.map((d) => d.id));
   const objectives = objectiveDocs(scene);
+  const open = objectives.filter((o) => !claimed.has(o.id));
+  const targets = open.length ? open : objectives;
 
-  const spots = [];
+  const inTerritory = (p) =>
+    validateTokenPlacement({
+      tokenDoc: probe, destX: Math.round(p.x - box.boxW / 2), destY: Math.round(p.y - box.boxH / 2),
+      ruleId: "deploy_phase", deploymentMode, otherDocs: Array.from(scene.tokens)
+    }).ok;
+
+  const grid = [];
   for (let y = board.y + radius; y <= board.y + board.height - radius; y += ppi / 2) {
     for (let x = board.x + radius; x <= board.x + board.width - radius; x += ppi / 2) {
-      const p = { x, y };
-      if (!obstacles.free(p)) continue;
-      const pos = { x: Math.round(x - box.boxW / 2), y: Math.round(y - box.boxH / 2) };
-      const check = validateTokenPlacement({
-        tokenDoc: probe, destX: pos.x, destY: pos.y, ruleId: "deploy_phase", deploymentMode,
-        otherDocs: Array.from(scene.tokens)
-      });
-      if (check.ok) spots.push({ p, pos });
+      let best = { d: 0, o: null };
+      for (const o of targets) {
+        const c = centerOf(o, ppi);
+        const d = Math.hypot(x - c.x, y - c.y);
+        if (!best.o || d < best.d) best = { d, o };
+      }
+      grid.push({ x, y, ...best });
     }
   }
-  if (!spots.length) return { type: "hold", name: actor.name, reason: "部署區找不到放得下的位置。" };
+  grid.sort((a, b) => a.d - b.d);
 
-  // The objective nearest this side's territory that no other unit of ours is heading for
-  const open = objectives.filter((o) => !claimed.has(o.id));
-  let best = null;
-  for (const o of open.length ? open : objectives) {
-    const c = centerOf(o, ppi);
-    for (const s of spots) {
-      const d = Math.hypot(s.p.x - c.x, s.p.y - c.y);
-      if (!best || d < best.d) best = { ...s, d, o };
+  // The squad tool's formations, upright and turned a quarter
+  for (const formation of ["twoRows", "cluster", "line"]) {
+    const size = (radius * 2) / ppi;
+    const shape = computeSquadFormationOffsets(count, size, size, ppi, formation);
+    for (const offsets of [shape, shape.map((o) => ({ x: -o.y, y: o.x }))]) {
+      const obstacles = buildObstacles({ scene, ppi, radius, offsets, ignoreIds, mySide: side });
+      const spot = grid.find((p) => obstacles.free(p) && offsets.every((o) => inTerritory({ x: p.x + o.x, y: p.y + o.y })));
+      if (!spot) continue;
+      const ends = offsets.map((o) => ({ x: spot.x + o.x, y: spot.y + o.y }));
+      const members = ends.map((p, i) => ({
+        tokenId: docs[i]?.id ?? null,
+        from: docs[i] ? { x: docs[i].x, y: docs[i].y } : null,
+        position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
+      }));
+      return {
+        type: "deploy",
+        actorId: actor.id,
+        name: label,
+        objectiveId: spot.o?.id ?? null,
+        members,
+        route: [{ x: spot.x, y: spot.y }],
+        ends,
+        radius,
+        reason:
+          `部署 ${count} 個模型在己方領地` +
+          (spot.o ? `，靠近${shortName(spot.o)}（距離 ${inches(spot.d, ppi)}"）。` : "。")
+      };
     }
   }
-  best ??= { ...spots[0], d: 0, o: null };
-
-  return {
-    type: "deploy",
-    actorId: actor.id,
-    tokenId: probe.id,
-    name: token?.name ?? actor.name,
-    objectiveId: best.o?.id ?? null,
-    from: token ? { x: token.x, y: token.y } : null,
-    position: best.pos,
-    route: [best.p],
-    radius,
-    reason: best.o
-      ? `部署在己方領地，靠近${shortName(best.o)}（距離 ${inches(best.d, ppi)}"）。`
-      : "部署在己方領地。"
-  };
+  return { type: "hold", name: label, reason: `部署區找不到放得下整組（${count} 個模型）的位置。` };
 }
