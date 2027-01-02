@@ -103,7 +103,7 @@
    - 單位底盤尺寸欄位為 `system.base.preset` / `system.base.widthMm` / `system.base.heightMm`（不是 `baseMm`）。只有 `objective` Actor 使用 `system.baseMm: 152.4`。
    - 戰局狀態存在 `game.settings.get("aos-spearhead", "battleStatesByTable")`，key 為 `table-1`（連字號，不是底線 `table_1`）。
 5. **多玩家權限與 Socket**：
-   - 受信玩家（Trusted Player）代建私人戰場、匯入私人軍團、以及非 GM 鎖定地形皆透過 `game.socket` 轉交 **active GM** 執行；使用時需有 GM 在線上。
+   - 受信玩家（Trusted Player）代建私人戰場、匯入私人軍團走 `CONFIG.queries`（`module/utils/trusted-actions.mjs`）；非 GM 鎖定地形等仍透過 `game.socket` 轉交；兩者都由 **active GM** 執行；使用時需有 GM 在線上。
 
 ---
 

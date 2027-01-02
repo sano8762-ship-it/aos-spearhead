@@ -2,6 +2,7 @@ import { MM_PER_INCH, SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
 import { DataPackManager } from "./datapack-manager.mjs";
 import { TableManager } from "./table-manager.mjs";
 import { show3DDice } from "../utils/integrations.mjs";
+import { requestTrustedAction } from "../utils/trusted-actions.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -291,9 +292,8 @@ export class BattlefieldGenerator {
       }
 
       if (!game.user.isGM) {
-        game.socket?.emit?.(`system.${SYSTEM_ID}`, {
-          type: "trustedCreateBattlefield",
-          requesterId: game.user.id,
+        // Not awaited: the dialog closes right away while the GM client builds the scene.
+        requestTrustedAction("trustedCreateBattlefield", {
           options: {
             tableId: targetTableId,
             sceneName,
@@ -303,6 +303,10 @@ export class BattlefieldGenerator {
             deployment: chosenDeploy === "diagonal" ? "diagonal" : "horizontal",
             spawnTerrain
           }
+        }).then(async (res) => {
+          if (!res) return;
+          ui.notifications.info(`✅ 已建立你的私人戰場「${res.name}」（僅你與 GM 看得到）！`);
+          await game.scenes.get(res.sceneId)?.view();
         });
         ui.notifications.info(
           `已送出私人戰場生成請求「${sceneName}」給 GM！建立完成後僅你與 GM 看得到。`
@@ -462,7 +466,7 @@ export class BattlefieldGenerator {
         (a) =>
           a.type === "objective" &&
           a.system.objectiveNumber === spec.num &&
-          (!isPrivate || a.folder?.id === utilFolder.id)
+          a.folder?.id === utilFolder.id
       );
       if (!objActor) {
         const objData = {
@@ -539,7 +543,7 @@ export class BattlefieldGenerator {
           (a) =>
             a.type === "terrain" &&
             a.name === ts.name &&
-            (!isPrivate || a.folder?.id === utilFolder.id)
+            a.folder?.id === utilFolder.id
         );
         if (!tActor) {
           const tData = {

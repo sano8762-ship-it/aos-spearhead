@@ -2,6 +2,12 @@
 
 All notable changes to `aos-spearhead` (Foundry VTT v14) are documented in this file.
 
+## [Unreleased]
+- Trusted Player requests (private battlefield, private force import) now use `CONFIG.queries`, so the GM client identifies the requester from Foundry itself and re-checks their role.
+- Battlefield generation only reuses objective / terrain actors from its own utility folder, so a public battlefield no longer picks up a Trusted Player's private actors.
+- Terrain tokens are clickable only on their rotated L / rectangle footprint, so units beside a wall can be selected and dragged.
+- Worlds where a public battlefield was already generated after a private one keep the old links; delete that public scene and the `[玩家名] 先鋒軍戰場物件` actors it used, then generate again.
+
 ## [1.9.18] - 2027-01-01
 - Removed the empty **「矮靈專區 Duardin」** filter button from `templates/apps/datapack-manager.hbs` and the `duardin` journal group from `module/apps/rules-journal.mjs` (all Duardin Spearhead forces are grouped under **Order 秩序**).
 

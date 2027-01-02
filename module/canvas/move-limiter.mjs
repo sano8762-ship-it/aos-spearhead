@@ -1,7 +1,11 @@
 import { SPEARHEAD_BOARD, SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
 import { getPixelsPerInch } from "./measurement.mjs";
 import { validateTokenPlacement } from "./deployment-validator.mjs";
-import { evaluateUnitTerrainStatus, findRayFirstTerrainCollision } from "./terrain-geometry.mjs";
+import {
+  evaluateUnitTerrainStatus,
+  findRayFirstTerrainCollision,
+  getTerrainWorldPolygon
+} from "./terrain-geometry.mjs";
 
 /**
  * Determine the single-drag movement allowance (in inches) for an Actor.
@@ -1884,6 +1888,20 @@ export class TokenMoveLimiter {
  */
 export function createAosTokenClass(BaseTokenClass) {
   return class AosToken extends BaseTokenClass {
+    /**
+     * Terrain is clickable only where the piece is drawn: its rotated L / rectangle footprint.
+     * The core hit area is the unrotated token rectangle, which covers units in an L-shape's corner.
+     * @override
+     */
+    _applyRenderFlags(flags) {
+      super._applyRenderFlags(flags);
+      if (this.actor?.type !== "terrain") return;
+      const { x, y } = this.document;
+      this.hitArea = new PIXI.Polygon(
+        getTerrainWorldPolygon(this.document).flatMap((p) => [p.x - x, p.y - y])
+      );
+    }
+
     _isLockedTerrain() {
       if (this.actor?.type !== "terrain") return false;
       return Boolean(

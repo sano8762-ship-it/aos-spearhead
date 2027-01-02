@@ -5,6 +5,7 @@ import {
   SYSTEM_ID
 } from "../constants.mjs";
 import { RulesJournalManager } from "./rules-journal.mjs";
+import { requestTrustedAction } from "../utils/trusted-actions.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -363,14 +364,17 @@ export class DataPackManager extends HandlebarsApplicationMixin(ApplicationV2) {
     const tablePrefix = this.element.querySelector("select[name='importTablePrefix']")?.value || "";
 
     if (!game.user.isGM) {
-      game.socket?.emit?.(`system.${SYSTEM_ID}`, {
-        type: "trustedImportForces",
-        requesterId: game.user.id,
+      requestTrustedAction("trustedImportForces", {
         forceKeys: checkedKeys,
         options: {
           overrideSide: sideSelect,
           tablePrefix
         }
+      }).then((res) => {
+        if (!res) return;
+        ui.notifications.info(
+          `✅ 私人軍團匯入完成！共建立 ${res.forcesCount} 個資料夾、${res.unitsCount} 支單位（僅你與 GM 看得到）。`
+        );
       });
       ui.notifications.info(
         `已送出匯入請求（${checkedKeys.length} 支軍團）給 GM！完成後僅你與 GM 看得到。`
