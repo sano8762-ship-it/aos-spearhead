@@ -11,7 +11,12 @@
 import { SPEARHEAD_BOARD, SYSTEM_ID } from "../constants.mjs";
 import { getPixelsPerInch, measureEdgeToEdgeInches } from "../canvas/measurement.mjs";
 import { getTokenBaseRadiiPx, getUnitMoveAllowance } from "../canvas/move-limiter.mjs";
-import { getTerrainWorldPolygon, isPointInPolygon, closestPointOnSegment } from "../canvas/terrain-geometry.mjs";
+import {
+  getTerrainWorldPolygon,
+  isPointInPolygon,
+  closestPointOnSegment,
+  evaluateUnitTerrainStatus
+} from "../canvas/terrain-geometry.mjs";
 import { validateTokenPlacement } from "../canvas/deployment-validator.mjs";
 import { computeSquadFormationOffsets } from "../canvas/squad-drop.mjs";
 
@@ -423,3 +428,422 @@ export function planDeployment(scene, actor, docs, label, deploymentMode, claime
   }
   return { type: "hold", name: label, side, reason: `${sideLabel}部署區找不到放得下整組（${count} 個模型）的位置。` };
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Full-match Spearhead Phase Planners (v2.2.0)                              */
+/* -------------------------------------------------------------------------- */
+
+export const isDestroyed = (actor, docs = []) =>
+  !isAlive(actor) || docs.length === 0;
+
+export const livingEnemies = (scene, mySide) =>
+  scene.tokens.filter((t) => isUnitToken(t) && t.actor?.system?.side !== mySide);
+
+const minSquadDistToToken = (docs, targetDoc) => {
+  let best = Infinity;
+  for (const d of docs) {
+    best = Math.min(best, measureEdgeToEdgeInches(d, targetDoc));
+  }
+  return best;
+};
+
+const isSquadEngaged = (scene, docs, mySide) => {
+  const enemies = livingEnemies(scene, mySide);
+  return enemies.some((e) => minSquadDistToToken(docs, e) <= SPEARHEAD_BOARD.combatRangeInches + 1e-3);
+};
+
+const hasShootInCombat = (weapon) => {
+  if (weapon?.system?.abilities?.shootInCombat) return true;
+  const raw = JSON.stringify(weapon?.system?.keywords ?? []).toLowerCase();
+  const desc = String(weapon?.system?.description ?? "").toLowerCase();
+  return raw.includes("shoot in combat") || desc.includes("shoot in combat");
+};
+
+const isContestingObjective = (scene, tokenDoc) =>
+  objectiveDocs(scene).some((o) => measureEdgeToEdgeInches(o, tokenDoc) <= contestRange(o) + 0.03);
+
+const pickBestEnemy = (scene, docs, candidates) => {
+  if (!candidates.length) return null;
+  return [...candidates].sort((a, b) => {
+    const objA = isContestingObjective(scene, a) ? 0 : 1;
+    const objB = isContestingObjective(scene, b) ? 0 : 1;
+    if (objA !== objB) return objA - objB;
+    const hpA = Number(a.actor?.system?.health?.value ?? 999);
+    const hpB = Number(b.actor?.system?.health?.value ?? 999);
+    if (hpA !== hpB) return hpA - hpB;
+    return minSquadDistToToken(docs, a) - minSquadDistToToken(docs, b);
+  })[0];
+};
+
+const squadGeometry = (docs, ppi) => {
+  const radius = Math.max(...docs.map((d) => radiusOf(d, ppi)));
+  const centers = docs.map((d) => centerOf(d, ppi));
+  const start = {
+    x: centers.reduce((n, c) => n + c.x, 0) / centers.length,
+    y: centers.reduce((n, c) => n + c.y, 0) / centers.length
+  };
+  const offsets = centers.map((c) => ({ x: c.x - start.x, y: c.y - start.y }));
+  return { radius, centers, start, offsets };
+};
+
+const toMemberWaypoints = (docs, route, offsets, ppi) =>
+  docs.map((doc, i) => {
+    const box = getTokenBaseRadiiPx(doc, ppi);
+    const waypoints = route.map((p) => ({
+      x: Math.round(p.x + offsets[i].x - box.boxW / 2),
+      y: Math.round(p.y + offsets[i].y - box.boxH / 2)
+    }));
+    return { tokenId: doc.id, from: { x: doc.x, y: doc.y }, waypoints };
+  });
+
+/**
+ * Hero Phase: pick the next unused hero-timing ability on a living AI unit.
+ */
+export function planHeroAbility(scene, units, side, usedKeys = new Set(), labelFn = (a) => a.name) {
+  for (const actor of units) {
+    const docs = squadTokens(scene, actor.id);
+    if (!docs.length) continue;
+    for (const item of actor.items || []) {
+      if (item.type !== "ability") continue;
+      const timing = String(item.system?.timing || "").toLowerCase();
+      if (timing !== "hero" && timing !== "herophase") continue;
+      if (item.system?.oncePer !== "none" && item.system?.used) continue;
+      const key = `${actor.id}:${item.id}`;
+      if (usedKeys.has(key)) continue;
+      const rollHint = item.system?.rollFormula
+        ? `（擲 ${item.system.rollFormula}${Number(item.system.targetRoll) > 0 ? `，需求 ${item.system.targetRoll}+` : ""}）`
+        : "";
+      return {
+        type: "ability",
+        unitId: key,
+        actorId: actor.id,
+        itemId: item.id,
+        name: `${labelFn(actor)}：${item.name}`,
+        abilityName: item.name,
+        side,
+        reason: `英雄階段發動技能「${item.name}」${rollHint}。`
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Movement Phase (Reinforcements): place a destroyed unit with REINFORCEMENTS wholly
+ * within 6" of board edge in friendly territory and >6" from all enemy units.
+ */
+export function planReinforcement(scene, actor, label, deploymentMode, side) {
+  if (!actor?.system?.isReinforcements || actor.system.reinforcementUsed) return null;
+  const existing = squadTokens(scene, actor.id);
+  if (existing.length > 0 && isAlive(actor)) return null;
+
+  const ppi = getPixelsPerInch(scene);
+  const board = boardRect();
+  const count = Math.max(1, Number(actor.system.models?.max ?? 1));
+  const probe = {
+    id: null,
+    parent: scene,
+    actor,
+    width: actor.prototypeToken?.width ?? 1,
+    height: actor.prototypeToken?.height ?? 1
+  };
+  const box = getTokenBaseRadiiPx(probe, ppi);
+  const radius = Math.max(box.rx, box.ry);
+  const sideLabel = side === "defender" ? "防守方" : "進攻方";
+  const objectives = objectiveDocs(scene);
+
+  const validAt = (p) =>
+    validateTokenPlacement({
+      tokenDoc: probe,
+      destX: Math.round(p.x - box.boxW / 2),
+      destY: Math.round(p.y - box.boxH / 2),
+      ruleId: "standard_reinforce",
+      deploymentMode,
+      otherDocs: Array.from(scene.tokens),
+      sideOverride: side
+    }).ok;
+
+  const grid = [];
+  for (let y = board.y + radius; y <= board.y + board.height - radius; y += ppi / 2) {
+    for (let x = board.x + radius; x <= board.x + board.width - radius; x += ppi / 2) {
+      let best = { d: 0, o: null };
+      for (const o of objectives) {
+        const c = centerOf(o, ppi);
+        const d = Math.hypot(x - c.x, y - c.y);
+        if (!best.o || d < best.d) best = { d, o };
+      }
+      grid.push({ x, y, ...best });
+    }
+  }
+  grid.sort((a, b) => a.d - b.d);
+
+  for (const formation of ["twoRows", "cluster", "line"]) {
+    const size = (radius * 2) / ppi;
+    const shape = computeSquadFormationOffsets(count, size, size, ppi, formation);
+    for (const offsets of [shape, shape.map((o) => ({ x: -o.y, y: o.x }))]) {
+      const obstacles = buildObstacles({ scene, ppi, radius, offsets, ignoreIds: new Set(), mySide: side });
+      const spot = grid.find((p) => obstacles.free(p) && offsets.every((o) => validAt({ x: p.x + o.x, y: p.y + o.y })));
+      if (!spot) continue;
+      const ends = offsets.map((o) => ({ x: spot.x + o.x, y: spot.y + o.y }));
+      const members = ends.map((p) => ({
+        tokenId: null,
+        from: null,
+        position: { x: Math.round(p.x - box.boxW / 2), y: Math.round(p.y - box.boxH / 2) }
+      }));
+      return {
+        type: "reinforce",
+        unitId: actor.id,
+        actorId: actor.id,
+        name: label,
+        side,
+        objectiveId: spot.o?.id ?? null,
+        members,
+        route: [{ x: spot.x, y: spot.y }],
+        ends,
+        radius,
+        reason:
+          `呼叫增援！在${sideLabel}領地邊緣 6" 內、距離敵軍 6" 外放置 ${count} 個模型` +
+          (spot.o ? `（靠近${shortName(spot.o)}，距離 ${inches(spot.d, ppi)}"）。` : "。")
+      };
+    }
+  }
+  return null;
+}
+
+/**
+ * Shooting Phase: pick the best living enemy within range of this unit's ranged weapons.
+ * Strictly honors Spearhead rules (cannot shoot if Ran/Retreated; engaged units need Shoot in Combat;
+ * checks Cover via rotated terrain geometry).
+ */
+export function planShoot(scene, docs, label, mySide) {
+  if (!docs.length) return null;
+  const actor = docs[0].actor;
+  const ts = actor.system?.turnState ?? {};
+  if (ts.shot || ts.ran || ts.retreated) return null;
+
+  const ranged = actor.items.filter((i) => i.type === "weapon" && i.system?.weaponType === "ranged");
+  if (!ranged.length) return null;
+
+  const engaged = isSquadEngaged(scene, docs, mySide);
+  const usable = engaged ? ranged.filter(hasShootInCombat) : ranged;
+  if (!usable.length) return null;
+
+  const enemies = livingEnemies(scene, mySide);
+  if (!enemies.length) return null;
+
+  const maxRange = Math.max(...usable.map((w) => Number(w.system?.range) || 0));
+  const inRange = enemies.filter((e) => minSquadDistToToken(docs, e) <= maxRange + 0.05);
+  if (!inRange.length) return null;
+
+  const target = pickBestEnemy(scene, docs, inRange);
+  const distIn = minSquadDistToToken(docs, target);
+  const weaponsInRange = usable.filter((w) => distIn <= (Number(w.system?.range) || 0) + 0.05);
+  if (!weaponsInRange.length) return null;
+
+  const ppi = getPixelsPerInch(scene);
+  const tc = centerOf(target, ppi);
+  const tBase = getTokenBaseRadiiPx(target, ppi);
+  const terrainDocs = scene.tokens.filter((t) => t.actor?.type === "terrain");
+  const tStatus = evaluateUnitTerrainStatus({
+    cx: tc.x,
+    cy: tc.y,
+    rx: tBase.rx,
+    ry: tBase.ry,
+    terrainDocs,
+    ppi,
+    isFlying: isFlying(target.actor)
+  });
+
+  return {
+    type: "shoot",
+    unitId: actor.id,
+    actorId: actor.id,
+    name: label,
+    targetTokenId: target.id,
+    targetName: target.name,
+    weaponIds: weaponsInRange.map((w) => w.id),
+    weaponNames: weaponsInRange.map((w) => w.name),
+    targetInCover: Boolean(tStatus.hasCover),
+    distanceIn: distIn,
+    attackingModels: aliveModels(actor, docs),
+    route: [centerOf(docs[0], ppi), tc],
+    ends: [tc],
+    radius: radiusOf(target, ppi),
+    reason:
+      `射擊「${target.name}」（距離 ${distIn.toFixed(1)}"，使用 ${weaponsInRange.map((w) => w.name).join("、")}` +
+      `${tStatus.hasCover ? "，目標有掩蔽 -1 命中" : ""}）。確認後擲命中與造傷，由對手擲豁免！`
+  };
+}
+
+/**
+ * Charge Phase: plan a charge against the closest reachable enemy within 12" (max 2D6").
+ * Per strict Spearhead rule, if the 2D6 roll is too short to finish within 0.5", the charge fails
+ * and the unit does NOT move.
+ */
+export function planCharge(scene, docs, label, mySide) {
+  if (!docs.length) return null;
+  const actor = docs[0].actor;
+  const ts = actor.system?.turnState ?? {};
+  if (ts.charged || ts.ran || ts.retreated) return null;
+  if (isSquadEngaged(scene, docs, mySide)) return null;
+
+  const enemies = livingEnemies(scene, mySide);
+  if (!enemies.length) return null;
+
+  const candidates = enemies
+    .map((e) => ({ doc: e, distIn: minSquadDistToToken(docs, e) }))
+    .filter((x) => x.distIn > SPEARHEAD_BOARD.combatRangeInches - 1e-3 && x.distIn <= 12.5)
+    .sort((a, b) => a.distIn - b.distIn);
+  if (!candidates.length) return null;
+
+  const pick = candidates[0];
+  const neededRoll = Math.max(2, Math.ceil(pick.distIn - 0.5 - 1e-3));
+  if (neededRoll > 12) return null;
+
+  const ppi = getPixelsPerInch(scene);
+  const tc = centerOf(pick.doc, ppi);
+  const sc = centerOf(docs[0], ppi);
+  return {
+    type: "charge",
+    unitId: actor.id,
+    actorId: actor.id,
+    name: label,
+    targetTokenId: pick.doc.id,
+    targetName: pick.doc.name,
+    distanceIn: pick.distIn,
+    neededRoll,
+    route: [sc, tc],
+    ends: [tc],
+    radius: radiusOf(pick.doc, ppi),
+    reason: `嘗試衝鋒「${pick.doc.name}」（邊對邊距離 ${pick.distIn.toFixed(1)}"，需擲出 ${neededRoll}+ 進入 0.5" 內；失敗則原地不動）。`
+  };
+}
+
+/**
+ * Find a collision-free landing spot for a charging squad within 0.5" of `targetDoc`
+ * using at most `rollTotal` inches of movement.
+ */
+export function findChargeLanding(scene, docs, targetDoc, rollTotal, mySide) {
+  const ppi = getPixelsPerInch(scene);
+  const actor = docs[0].actor;
+  const { radius, start, offsets } = squadGeometry(docs, ppi);
+  const budget = Math.max(0, Number(rollTotal) || 0) * ppi - GAP;
+  const obstacles = buildObstacles({
+    scene,
+    ppi,
+    radius,
+    offsets,
+    ignoreIds: new Set(docs.map((d) => d.id)),
+    fly: isFlying(actor),
+    mySide,
+    keepOutOfCombat: false
+  });
+  const targetCenter = centerOf(targetDoc, ppi);
+  const targetR = radiusOf(targetDoc, ppi);
+  const contactDist = targetR + radius + GAP;
+  const maxFinishDist = targetR + radius + 0.5 * ppi - 1;
+
+  const candidates = [];
+  for (const r of [contactDist, (contactDist + maxFinishDist) / 2, maxFinishDist]) {
+    for (const p of ring(targetCenter, r, 24)) {
+      const dist = Math.hypot(p.x - start.x, p.y - start.y);
+      if (dist > budget + 1) continue;
+      if (!obstacles.free(p)) continue;
+      const ends = offsets.map((o) => ({ x: p.x + o.x, y: p.y + o.y }));
+      const closestEnd = Math.min(...ends.map((e) => Math.hypot(e.x - targetCenter.x, e.y - targetCenter.y) - targetR - radius));
+      if (closestEnd > 0.5 * ppi + 1) continue;
+      if (obstacles.clear(start, p)) {
+        candidates.push({ p, dist });
+      }
+    }
+  }
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => a.dist - b.dist);
+  const best = candidates[0].p;
+  return {
+    members: toMemberWaypoints(docs, [best], offsets, ppi),
+    route: [start, best],
+    ends: offsets.map((o) => ({ x: best.x + o.x, y: best.y + o.y })),
+    radius
+  };
+}
+
+/**
+ * Combat Phase: pick an engaged enemy target and plan melee Fight (with optional 3" pile-in).
+ * Honors strikeOrder (`first` -> `normal` -> `last`) when callers sort units.
+ */
+export function planFight(scene, docs, label, mySide) {
+  if (!docs.length) return null;
+  const actor = docs[0].actor;
+  const ts = actor.system?.turnState ?? {};
+  if (ts.fought) return null;
+
+  const melee = actor.items.filter((i) => i.type === "weapon" && i.system?.weaponType === "melee");
+  if (!melee.length) return null;
+
+  const enemies = livingEnemies(scene, mySide);
+  const engagedEnemies = enemies.filter((e) => minSquadDistToToken(docs, e) <= SPEARHEAD_BOARD.combatRangeInches + 1e-3);
+  if (!engagedEnemies.length) return null;
+
+  const target = pickBestEnemy(scene, docs, engagedEnemies);
+  const distIn = minSquadDistToToken(docs, target);
+  const ppi = getPixelsPerInch(scene);
+  const tc = centerOf(target, ppi);
+  const { radius, start, offsets } = squadGeometry(docs, ppi);
+
+  // Optional short pile-in closer to the target if not already near base contact
+  let pileInMembers = null;
+  if (distIn > 0.55) {
+    const obstacles = buildObstacles({
+      scene,
+      ppi,
+      radius,
+      offsets,
+      ignoreIds: new Set(docs.map((d) => d.id)),
+      fly: isFlying(actor),
+      mySide,
+      keepOutOfCombat: false
+    });
+    const dx = tc.x - start.x;
+    const dy = tc.y - start.y;
+    const dLen = Math.hypot(dx, dy);
+    if (dLen > 1) {
+      const targetR = radiusOf(target, ppi);
+      const step = Math.min(3 * ppi - GAP, Math.max(0, dLen - (targetR + radius + GAP)));
+      for (const frac of [1, 0.75, 0.5, 0.25]) {
+        const p = { x: start.x + (dx / dLen) * step * frac, y: start.y + (dy / dLen) * step * frac };
+        if (obstacles.free(p) && obstacles.clear(start, p)) {
+          pileInMembers = toMemberWaypoints(docs, [p], offsets, ppi);
+          break;
+        }
+      }
+    }
+  }
+
+  const strikeOrder = ts.strikeOrder || "normal";
+  const strikeLabel = strikeOrder === "first" ? "（先手打擊）" : strikeOrder === "last" ? "（後手打擊）" : "";
+  const chargedLabel = ts.charged ? "【已衝鋒】" : "";
+
+  return {
+    type: "fight",
+    unitId: actor.id,
+    actorId: actor.id,
+    name: label,
+    targetTokenId: target.id,
+    targetName: target.name,
+    weaponIds: melee.map((w) => w.id),
+    weaponNames: melee.map((w) => w.name),
+    strikeOrder,
+    attackerCharged: Boolean(ts.charged),
+    attackingModels: aliveModels(actor, docs),
+    distanceIn: distIn,
+    pileInMembers,
+    route: [start, tc],
+    ends: [tc],
+    radius: radiusOf(target, ppi),
+    reason:
+      `${chargedLabel}近戰搏鬥「${target.name}」${strikeLabel}（距離 ${distIn.toFixed(1)}"` +
+      `${pileInMembers ? "，先推進 ≤3\"" : ""}，武器：${melee.map((w) => w.name).join("、")}）。確認後擲命中與造傷！`
+  };
+}
+

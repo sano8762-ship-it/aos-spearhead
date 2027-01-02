@@ -1,6 +1,9 @@
 /**
  * GM window for the computer opponent: shows the next step and its reason,
- * executes it only when the GM confirms, and can put a token back.
+ * executes it only when the GM confirms, and can put tokens/states back.
+ * Supports a full Spearhead match: deployment, hero abilities, reinforcements,
+ * movement, shooting, charging (strict 2D6), combat (pile-in + melee attacks),
+ * objective scoring, and turn/phase progression.
  */
 import { SYSTEM_ID, TURN_PHASES } from "../constants.mjs";
 import { TableManager } from "../apps/table-manager.mjs";
@@ -8,22 +11,41 @@ import { BattleTrackerApp } from "../apps/battle-tracker.mjs";
 import { DataPackManager } from "../apps/datapack-manager.mjs";
 import { TokenMoveLimiter } from "../canvas/move-limiter.mjs";
 import { validateTokenPlacement } from "../canvas/deployment-validator.mjs";
-import { planDeployment, planMove, squadTokens, aliveModels } from "./planner.mjs";
+import { AttackFlow } from "../dice/attack-flow.mjs";
+import { show3DDice } from "../utils/integrations.mjs";
+import {
+  planDeployment,
+  planMove,
+  planHeroAbility,
+  planReinforcement,
+  planShoot,
+  planCharge,
+  findChargeLanding,
+  planFight,
+  squadTokens,
+  aliveModels
+} from "./planner.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
 const esc = (s) => foundry.utils.escapeHTML(String(s ?? ""));
 const strip = (s) => String(s ?? "").replace(/<[^>]+>/g, " ").trim();
 
+const STRIKE_RANK = { first: 0, normal: 1, last: 2 };
+
 export class OpponentApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "aos-opponent",
     window: { title: "電腦對手", icon: "fa-solid fa-robot", resizable: true },
-    position: { width: 380, height: "auto", left: 120, top: 120 },
+    position: { width: 410, height: "auto", left: 120, top: 120 },
     actions: {
       next: OpponentApp.#onNext,
       confirm: OpponentApp.#onConfirm,
       skip: OpponentApp.#onSkip,
-      undo: OpponentApp.#onUndo
+      undo: OpponentApp.#onUndo,
+      nextPhase: OpponentApp.#onNextPhase,
+      endTurn: OpponentApp.#onEndTurn,
+      score: OpponentApp.#onScore,
+      startRound: OpponentApp.#onStartRound
     }
   };
 
@@ -41,7 +63,7 @@ export class OpponentApp extends ApplicationV2 {
   plan = null;
   message = "選擇電腦要指揮的軍團，再按「下一步」。";
   history = [];
-  /** Units handled this turn (or this deployment), and the objectives they took */
+  /** Units / abilities handled in the current phase, and objectives claimed */
   #done = new Map();
   #turnKey = "";
   #preview = null;
@@ -110,48 +132,121 @@ export class OpponentApp extends ApplicationV2 {
     );
   }
 
-  /** The next unit that needs a decision, as a plan; or a message saying why there is none. */
+  /** The next unit/action that needs a decision, as a plan; or a message saying why there is none. */
   #computePlan() {
     const ctx = this.#context();
     if (!ctx) return { message: "請先開啟戰場場景。" };
     if (!ctx.units.length) return { message: "請先選擇有單位的軍團資料夾。" };
     const { scene, state, phase, units, side } = ctx;
 
-    const moving = phase.id === "movement" && state.activeSide === side;
-    const key = moving ? `${scene.id}:${state.round}:${state.turnInRound}` : `${scene.id}:deploy:${side}`;
+    const key = ctx.deploying
+      ? `${scene.id}:deploy:${side}`
+      : `${scene.id}:${state.round}:${state.turnInRound}:${phase.id}:${side}`;
     if (key !== this.#turnKey) {
       this.#turnKey = key;
       this.#done.clear();
     }
     const claimed = () => new Set([...this.#done.values()].filter(Boolean));
+    const isMyTurn = state.activeSide === side;
+    const labelOf = (a) => this.#label(a, units);
 
+    // 1. Deployment Phase
     if (ctx.deploying) {
       for (const actor of units) {
         if (this.#done.has(actor.id) || actor.system.isReinforcements) continue;
         const docs = squadTokens(scene, actor.id);
         if (!aliveModels(actor, docs) || this.#isDeployed(ctx, actor, docs)) continue;
-        const plan = planDeployment(scene, actor, docs, this.#label(actor, units), state.deployment, claimed(), side);
+        const plan = planDeployment(scene, actor, docs, labelOf(actor), state.deployment, claimed(), side);
         return { plan, unitId: actor.id };
       }
-      return { message: "部署完畢。增援單位（若有）請你自行處理。進入移動階段後再按「下一步」。" };
+      return { message: "部署完畢。進入第 1 輪後，可由下方按鈕推進回合。" };
     }
 
-    if (!moving) {
+    // 2. Combat Phase allows alternating activations on BOTH players' turns
+    if (phase.id === "combat") {
+      const sorted = [...units].sort((a, b) => {
+        const ra = STRIKE_RANK[a.system?.turnState?.strikeOrder || "normal"] ?? 1;
+        const rb = STRIKE_RANK[b.system?.turnState?.strikeOrder || "normal"] ?? 1;
+        return ra - rb;
+      });
+      for (const actor of sorted) {
+        if (this.#done.has(actor.id)) continue;
+        const docs = squadTokens(scene, actor.id);
+        if (!docs.length) continue;
+        const plan = planFight(scene, docs, labelOf(actor), side);
+        if (plan) return { plan, unitId: plan.unitId };
+      }
       return {
-        message:
-          state.activeSide !== side
-            ? "現在是對手的回合。輪到電腦的移動階段再按「下一步」。"
-            : `現在是「${phase.short}」。第一版只處理部署與移動，這個階段請你代為操作。`
+        message: "本階段沒有可接戰的電腦單位了（若玩家仍有接戰單位請交替執行；都完成後可按「下一階段」）。"
       };
     }
 
-    for (const actor of units) {
-      if (this.#done.has(actor.id)) continue;
-      const docs = squadTokens(scene, actor.id);
-      if (!docs.length || docs.some((d) => d.actor.system.turnState?.moved)) continue;
-      return { plan: planMove(scene, docs, this.#label(actor, units), claimed()), unitId: actor.id };
+    // 3. All other phases are active-player only
+    if (!isMyTurn) {
+      return {
+        message: `現在是對手的「${phase.short}」。輪到電腦的回合或進入近戰階段再按「下一步」。`
+      };
     }
-    return { message: "本回合能移動的單位都處理完了。" };
+
+    if (phase.id === "startOfTurn") {
+      return {
+        message:
+          state.turnInRound === 1
+            ? "輪次開始：可先按下方「輪次開場擲骰／抽牌」，完成後按「下一階段」。"
+            : "回合開始：確認開場效果後按「下一階段」進入英雄階段。"
+      };
+    }
+
+    if (phase.id === "hero") {
+      const plan = planHeroAbility(scene, units, side, new Set(this.#done.keys()), labelOf);
+      if (plan) return { plan, unitId: plan.unitId };
+      return { message: "英雄階段沒有更多可自動發動的技能。可按「下一階段」進入移動階段。" };
+    }
+
+    if (phase.id === "movement") {
+      // Check destroyed reinforcement units first
+      for (const actor of units) {
+        if (this.#done.has(actor.id)) continue;
+        const rPlan = planReinforcement(scene, actor, labelOf(actor), state.deployment, side);
+        if (rPlan) return { plan: rPlan, unitId: rPlan.unitId };
+      }
+      // Then normal moves for living unmoved units
+      for (const actor of units) {
+        if (this.#done.has(actor.id)) continue;
+        const docs = squadTokens(scene, actor.id);
+        if (!docs.length || docs.some((d) => d.actor.system.turnState?.moved)) continue;
+        return { plan: planMove(scene, docs, labelOf(actor), claimed()), unitId: actor.id };
+      }
+      return { message: "本回合能部署增援與移動的單位都處理完了。可按「下一階段」進入射擊階段。" };
+    }
+
+    if (phase.id === "shooting") {
+      for (const actor of units) {
+        if (this.#done.has(actor.id)) continue;
+        const docs = squadTokens(scene, actor.id);
+        if (!docs.length) continue;
+        const plan = planShoot(scene, docs, labelOf(actor), side);
+        if (plan) return { plan, unitId: plan.unitId };
+      }
+      return { message: "本回合沒有可射擊的電腦單位了。可按「下一階段」進入衝鋒階段。" };
+    }
+
+    if (phase.id === "charge") {
+      for (const actor of units) {
+        if (this.#done.has(actor.id)) continue;
+        const docs = squadTokens(scene, actor.id);
+        if (!docs.length) continue;
+        const plan = planCharge(scene, docs, labelOf(actor), side);
+        if (plan) return { plan, unitId: plan.unitId };
+      }
+      return { message: "本回合沒有可衝鋒的電腦單位了。可按「下一階段」進入近戰階段。" };
+    }
+
+    if (phase.id === "endOfTurn") {
+      return { message: "回合結束：請按下方「結算計分」，再按「結束回合」交棒給對手。" };
+    }
+
+    return { message: `現在是「${phase.short}」。請按「下一階段」繼續。` };
   }
 
   /** A token's x/y only reach the new position once its animation ends: plan from settled positions. */
@@ -177,15 +272,19 @@ export class OpponentApp extends ApplicationV2 {
       // The board may have changed since the plan was shown: never execute a stale one
       const fresh = this.#computePlan();
       const same =
-        fresh.plan && fresh.unitId === shown.unitId && fresh.plan.type === shown.type &&
-        JSON.stringify(fresh.plan.members) === JSON.stringify(shown.members);
+        fresh.plan &&
+        fresh.unitId === shown.unitId &&
+        fresh.plan.type === shown.type &&
+        JSON.stringify(fresh.plan.members ?? null) === JSON.stringify(shown.members ?? null) &&
+        fresh.plan.targetTokenId === shown.targetTokenId &&
+        fresh.plan.itemId === shown.itemId;
       if (!same) {
         await this.next();
         ui.notifications.warn("場面有變動，已重新規劃。請再看一次後確認。");
         return;
       }
       await this.#execute(shown);
-      this.#done.set(shown.unitId, shown.objectiveId);
+      this.#done.set(shown.unitId, shown.objectiveId ?? null);
       this.plan = null;
       await this.next();
     } finally {
@@ -223,6 +322,71 @@ export class OpponentApp extends ApplicationV2 {
         const created = await scene.createEmbeddedDocuments("Token", added);
         record.members.push(...created.map((t) => ({ tokenId: t.id, created: true })));
       }
+    } else if (plan.type === "reinforce") {
+      const actor = game.actors.get(plan.actorId);
+      if (!actor) return;
+      const maxModels = Math.max(1, Number(actor.system.models?.max ?? 1));
+      const maxHealth = Math.max(
+        Number(actor.system.health?.max ?? 1),
+        maxModels * Math.max(1, Number(actor.system.woundsPerModel ?? 1))
+      );
+      record.actorId = actor.id;
+      record.prevReinforceState = {
+        "system.side": actor.system.side,
+        "system.models.value": actor.system.models?.value ?? 0,
+        "system.health.value": actor.system.health?.value ?? 0,
+        "system.reinforcementUsed": Boolean(actor.system.reinforcementUsed)
+      };
+      await actor.update({
+        "system.side": plan.side,
+        "system.models.value": maxModels,
+        "system.health.max": maxHealth,
+        "system.health.value": maxHealth,
+        "system.reinforcementUsed": true,
+        "system.turnState": {
+          moved: false,
+          ran: false,
+          retreated: false,
+          shot: false,
+          charged: false,
+          fought: false,
+          strikeOrder: "normal",
+          controlBonus: 0,
+          moveCapOverride: 0,
+          moveCapMode: "freeDeploy"
+        }
+      });
+      const numbered = plan.members.length > 1;
+      const added = [];
+      for (const [i, m] of plan.members.entries()) {
+        const data = { ...m.position };
+        if (numbered) data.name = `${plan.name} #${i + 1}`;
+        added.push((await actor.getTokenDocument(data, { parent: scene })).toObject());
+      }
+      if (added.length) {
+        const created = await scene.createEmbeddedDocuments("Token", added);
+        record.members.push(...created.map((t) => ({ tokenId: t.id, created: true })));
+      }
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        content: `
+          <div class="aos-chat-card aos-action-card">
+            <header class="aos-card-header phase-grey">
+              <span class="phase-tag">電腦對手 · 呼叫增援 Call for Reinforcements</span>
+              <h4>${esc(plan.name)} 重返戰場！</h4>
+            </header>
+            <div class="aos-card-body"><p>${esc(plan.reason)}</p></div>
+          </div>`
+      });
+    } else if (plan.type === "ability") {
+      const actor = game.actors.get(plan.actorId);
+      const item = actor?.items.get(plan.itemId);
+      if (item) {
+        record.actorId = actor.id;
+        record.itemId = item.id;
+        record.prevItemUsed = Boolean(item.system?.used);
+        await item.useAbility();
+      }
     } else if (plan.type === "move") {
       const tokens = plan.members.map((m) => scene.tokens.get(m.tokenId));
       record.members = plan.members.map((m, i) => {
@@ -237,13 +401,148 @@ export class OpponentApp extends ApplicationV2 {
           }
         };
       });
-      // A run or charge already granted to this unit keeps its own allowance
       if (!tokens.some((t) => t.actor.system.turnState?.moveCapOverride)) await tokens[0].actor.performNormalMove();
       await Promise.all(
         plan.members.map((m, i) => tokens[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
       );
       await this.#settle();
       for (const token of tokens) await token.actor.update({ "system.turnState.moved": true });
+    } else if (plan.type === "shoot") {
+      const actor = game.actors.get(plan.actorId);
+      const targetDoc = scene.tokens.get(plan.targetTokenId);
+      const targetPlaceable = canvas.tokens.get(plan.targetTokenId) ?? targetDoc;
+      if (!actor || !targetDoc?.actor) return;
+      const t = actor.system.turnState ?? {};
+      record.actorId = actor.id;
+      record.prevTurnState = { "system.turnState.shot": Boolean(t.shot) };
+      for (const wid of plan.weaponIds) {
+        const weapon = actor.items.get(wid);
+        if (!weapon) continue;
+        await AttackFlow.executeAttack({
+          attackerActor: actor,
+          weaponItem: weapon,
+          targetToken: targetPlaceable,
+          targetActor: targetDoc.actor,
+          attackingModels: Math.max(1, plan.attackingModels || 1),
+          extraAttacks: 0,
+          championBonus: false,
+          customHitMod: 0,
+          allOutAttack: false,
+          targetInCover: Boolean(plan.targetInCover),
+          guardedHero: false,
+          onlySixesHit: false,
+          failOn1To3: false,
+          customWoundMod: 0,
+          extraRend: 0,
+          antiTriggered: false,
+          extraDamage: 0,
+          attackerCharged: false,
+          critChoice: ""
+        });
+      }
+    } else if (plan.type === "charge") {
+      const actor = game.actors.get(plan.actorId);
+      const docs = squadTokens(scene, plan.actorId);
+      const targetDoc = scene.tokens.get(plan.targetTokenId);
+      if (!actor || !docs.length || !targetDoc) return;
+      const t = actor.system.turnState ?? {};
+      record.actorId = actor.id;
+      record.members = docs.map((d) => ({
+        tokenId: d.id,
+        from: { x: d.x, y: d.y },
+        turnState: {
+          "system.turnState.charged": Boolean(t.charged),
+          "system.turnState.moveCapMode": t.moveCapMode ?? "",
+          "system.turnState.moveCapOverride": t.moveCapOverride ?? 0
+        }
+      }));
+      const roll = await new foundry.dice.Roll("2d6").evaluate();
+      await show3DDice(roll);
+      const total = roll.total;
+      const success = total >= plan.neededRoll;
+
+      let outcomeNote = "";
+      if (success) {
+        const landing = findChargeLanding(scene, docs, targetDoc, total, plan.side);
+        if (landing) {
+          await Promise.all(
+            landing.members.map((m, i) => docs[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
+          );
+          await this.#settle();
+          outcomeNote = `衝鋒<strong>成功</strong>！已移動至距離「${esc(targetDoc.name)}」0.5" 內。`;
+        } else {
+          outcomeNote = `擲出 <strong>${total}"</strong>（足夠衝鋒），但目標周圍空位過窄，請 GM 手動微調模型至 0.5" 內。`;
+        }
+      } else {
+        outcomeNote = `衝鋒<strong>失敗</strong>（需要 ${plan.neededRoll}+，擲出 ${total}）！依先鋒嚴格規則原地不動。`;
+      }
+      await actor.update({
+        "system.turnState.charged": true,
+        "system.turnState.moveCapOverride": success ? total : 0,
+        "system.turnState.moveCapMode": success ? "charge" : ""
+      });
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        rolls: [roll],
+        content: `
+          <div class="aos-chat-card aos-action-card">
+            <header class="aos-card-header phase-orange">
+              <span class="phase-tag">電腦對手 · 衝鋒階段 Charge Phase</span>
+              <h4>${esc(plan.name)} ➔ ${esc(targetDoc.name)}（${total}"）</h4>
+            </header>
+            <div class="aos-card-body"><p>${outcomeNote}</p></div>
+          </div>`
+      });
+    } else if (plan.type === "fight") {
+      const actor = game.actors.get(plan.actorId);
+      const targetDoc = scene.tokens.get(plan.targetTokenId);
+      const targetPlaceable = canvas.tokens.get(plan.targetTokenId) ?? targetDoc;
+      if (!actor || !targetDoc?.actor) return;
+      const t = actor.system.turnState ?? {};
+      record.actorId = actor.id;
+      record.prevTurnState = {
+        "system.turnState.fought": Boolean(t.fought),
+        "system.turnState.moveCapMode": t.moveCapMode ?? "",
+        "system.turnState.moveCapOverride": t.moveCapOverride ?? 0
+      };
+      if (plan.pileInMembers?.length) {
+        const docs = plan.pileInMembers.map((m) => scene.tokens.get(m.tokenId));
+        record.members = plan.pileInMembers.map((m) => ({ tokenId: m.tokenId, from: m.from }));
+        await Promise.all(
+          plan.pileInMembers.map((m, i) => docs[i].move(m.waypoints, { ...bypass, autoRotate: false, showRuler: false }))
+        );
+        await this.#settle();
+      }
+      await actor.update({
+        "system.turnState.fought": true,
+        "system.turnState.moveCapOverride": 3,
+        "system.turnState.moveCapMode": "pileIn"
+      });
+      for (const wid of plan.weaponIds) {
+        const weapon = actor.items.get(wid);
+        if (!weapon) continue;
+        await AttackFlow.executeAttack({
+          attackerActor: actor,
+          weaponItem: weapon,
+          targetToken: targetPlaceable,
+          targetActor: targetDoc.actor,
+          attackingModels: Math.max(1, plan.attackingModels || 1),
+          extraAttacks: 0,
+          championBonus: false,
+          customHitMod: 0,
+          allOutAttack: false,
+          targetInCover: false,
+          guardedHero: false,
+          onlySixesHit: false,
+          failOn1To3: false,
+          customWoundMod: 0,
+          extraRend: 0,
+          antiTriggered: false,
+          extraDamage: 0,
+          attackerCharged: Boolean(plan.attackerCharged),
+          critChoice: ""
+        });
+      }
     }
     this.history.push(record);
   }
@@ -255,14 +554,14 @@ export class OpponentApp extends ApplicationV2 {
     return this.next();
   }
 
-  /** Put the last executed unit back where it was. */
+  /** Put the last executed unit/state back where it was. */
   async undo() {
     await this.#settle();
     const record = this.history.pop();
     if (!record) return;
     const scene = game.scenes.get(record.sceneId);
     if (scene) {
-      const present = record.members.filter((m) => scene.tokens.get(m.tokenId));
+      const present = (record.members || []).filter((m) => scene.tokens.get(m.tokenId));
       const created = present.filter((m) => m.created).map((m) => m.tokenId);
       if (created.length) await scene.deleteEmbeddedDocuments("Token", created);
       const back = present.filter((m) => !m.created && m.from);
@@ -271,16 +570,62 @@ export class OpponentApp extends ApplicationV2 {
           "Token", back.map((m) => ({ _id: m.tokenId, ...m.from })), { aosBypassMoveLimit: true, animate: false }
         );
       }
-      for (const m of present) if (m.turnState) await scene.tokens.get(m.tokenId).actor.update(m.turnState);
+      for (const m of present) {
+        if (m.turnState) await scene.tokens.get(m.tokenId)?.actor?.update(m.turnState);
+      }
     }
     if (record.prevSide) {
       const actor = game.actors.get(record.unitId);
       if (actor) await actor.update({ "system.side": record.prevSide });
     }
+    if (record.prevReinforceState && record.actorId) {
+      const actor = game.actors.get(record.actorId);
+      if (actor) await actor.update(record.prevReinforceState);
+    }
+    if (record.prevTurnState && record.actorId) {
+      const actor = game.actors.get(record.actorId);
+      if (actor) await actor.update(record.prevTurnState);
+    }
+    if (record.itemId && record.actorId && typeof record.prevItemUsed === "boolean") {
+      const item = game.actors.get(record.actorId)?.items.get(record.itemId);
+      if (item) await item.update({ "system.used": record.prevItemUsed });
+    }
     this.#done.delete(record.unitId);
     this.plan = null;
     this.#clearPreview();
-    this.message = "已退回上一步。聊天紀錄保留。";
+    this.message = "已退回上一步。聊天紀錄與已擲骰結果保留。";
+    return this.render();
+  }
+
+  async #advancePhase() {
+    const ctx = this.#context();
+    if (!ctx) return;
+    await BattleTrackerApp.nextPhase(ctx.tableId);
+    return this.next();
+  }
+
+  async #finishTurn() {
+    const ctx = this.#context();
+    if (!ctx) return;
+    await BattleTrackerApp.endTurn(ctx.tableId);
+    return this.next();
+  }
+
+  async #scoreNow() {
+    const ctx = this.#context();
+    if (!ctx) return;
+    const res = await BattleTrackerApp.scoreObjectives(ctx.tableId);
+    if (res) {
+      this.message = `已結算計分：+${res.vpGained} VP（進攻 ${res.atkControlled} vs 防守 ${res.defControlled}）。`;
+    }
+    return this.render();
+  }
+
+  async #startRoundNow() {
+    const ctx = this.#context();
+    if (!ctx) return;
+    await BattleTrackerApp.runStartOfRoundSequence(ctx.tableId);
+    this.message = "已完成輪次開場擲骰與抽牌！可按「下一階段」繼續。";
     return this.render();
   }
 
@@ -292,7 +637,16 @@ export class OpponentApp extends ApplicationV2 {
   #drawPreview() {
     this.#clearPreview();
     const plan = this.plan;
-    if (!plan?.route) return;
+    if (!plan?.route?.length) return;
+    const colorMap = {
+      deploy: 0x00e5ff,
+      reinforce: 0x22c55e,
+      move: 0x00e5ff,
+      shoot: 0x38bdf8,
+      charge: 0xf97316,
+      fight: 0xef4444
+    };
+    const color = colorMap[plan.type] ?? 0x00e5ff;
     const g = new PIXI.Graphics();
     g.eventMode = "none";
     const [first, ...rest] = plan.route;
@@ -301,20 +655,24 @@ export class OpponentApp extends ApplicationV2 {
       for (const p of rest) g.lineTo(p.x, p.y);
     };
     if (typeof g.lineStyle === "function" && typeof g.beginFill === "function") {
-      g.lineStyle(8, 0x00e5ff, 0.9);
-      path();
-      for (const end of plan.ends) {
-        g.beginFill(0x00e5ff, 0.25);
+      if (rest.length) {
+        g.lineStyle(8, color, 0.9);
+        path();
+      }
+      for (const end of plan.ends ?? []) {
+        g.beginFill(color, 0.25);
         g.drawCircle(end.x, end.y, plan.radius);
         g.endFill();
       }
     } else {
-      path();
-      g.stroke({ width: 8, color: 0x00e5ff, alpha: 0.9 });
-      for (const end of plan.ends) {
+      if (rest.length) {
+        path();
+        g.stroke({ width: 8, color, alpha: 0.9 });
+      }
+      for (const end of plan.ends ?? []) {
         g.circle(end.x, end.y, plan.radius);
-        g.fill({ color: 0x00e5ff, alpha: 0.25 });
-        g.stroke({ width: 4, color: 0x00e5ff, alpha: 0.9 });
+        g.fill({ color, alpha: 0.25 });
+        g.stroke({ width: 4, color, alpha: 0.9 });
       }
     }
     this.#preview = canvas.interface.addChild(g);
@@ -359,21 +717,47 @@ export class OpponentApp extends ApplicationV2 {
     ]
       .map(([v, lbl]) => `<option value="${v}" ${v === this.sideOverride ? "selected" : ""}>${lbl}</option>`)
       .join("");
+    const phaseBanner = ctx
+      ? `<div style="font-size:12px;opacity:.85;margin-bottom:6px;">
+           第 <strong>${ctx.state.round}</strong> 輪 · 回合 ${ctx.state.turnInRound} ·
+           <strong>${ctx.deploying ? "部署階段" : esc(ctx.phase.short)}</strong>
+           （${ctx.state.activeSide === ctx.side ? "電腦回合" : "玩家回合"}）
+         </div>`
+      : "";
     const plan = this.plan;
-    const verb = { deploy: "部署", move: "移動", hold: "不移動" }[plan?.type];
+    const verb = {
+      deploy: "部署",
+      reinforce: "增援",
+      ability: "發動技能",
+      move: "移動",
+      hold: "不移動",
+      shoot: "射擊",
+      charge: "衝鋒",
+      fight: "近戰"
+    }[plan?.type];
     const button = (action, label, disabled = false) =>
       `<button type="button" data-action="${action}" ${disabled ? "disabled" : ""}>${label}</button>`;
     const hints = this.#hints()
       .map((h) => `<li><strong>${esc(h.name)}</strong>${h.text ? `：${esc(h.text)}` : ""}</li>`)
       .join("");
+    const quickBar = ctx && !ctx.deploying
+      ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(128,128,128,.35);">
+           ${ctx.phase.id === "startOfTurn" && ctx.state.turnInRound === 1 ? button("startRound", "輪次開場擲骰／抽牌") : ""}
+           ${ctx.phase.id === "endOfTurn" ? button("score", "結算計分") : ""}
+           ${button("nextPhase", "下一階段")}
+           ${button("endTurn", "結束回合")}
+         </div>`
+      : "";
     return `
+      ${phaseBanner}
       <div class="form-group"><label>電腦的軍團</label><select name="folder"><option value="">— 請選擇 —</option>${options}</select></div>
       <div class="form-group"><label>電腦陣營</label><select name="aiSide">${sideOptions}</select></div>
       ${plan ? `<p><strong>${esc(plan.name)}</strong>：${verb}</p><p data-reason>${esc(plan.reason)}</p>` : `<p data-message>${esc(this.message)}</p>`}
-      <div style="display:flex;gap:6px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
         ${plan ? button("confirm", plan.type === "hold" ? "確認不動" : "確認執行") + button("skip", "跳過") : button("next", "下一步")}
         ${button("undo", "退回上一步", !this.history.length)}
       </div>
+      ${quickBar}
       ${hints ? `<details style="margin-top:8px;max-height:220px;overflow:auto;"><summary>這個時機可能用得上（由你決定）</summary><ul>${hints}</ul></details>` : ""}`;
   }
 
@@ -419,5 +803,17 @@ export class OpponentApp extends ApplicationV2 {
   }
   static #onUndo() {
     return this.undo();
+  }
+  static #onNextPhase() {
+    return this.#advancePhase();
+  }
+  static #onEndTurn() {
+    return this.#finishTurn();
+  }
+  static #onScore() {
+    return this.#scoreNow();
+  }
+  static #onStartRound() {
+    return this.#startRoundNow();
   }
 }

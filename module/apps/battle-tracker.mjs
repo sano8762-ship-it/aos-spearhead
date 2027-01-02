@@ -1611,11 +1611,19 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
   }
 
   static async #onScoreObjectives() {
-    const tid = this.getActiveTableId();
+    return BattleTrackerApp.scoreObjectives(this.getActiveTableId());
+  }
+
+  /**
+   * Measure objective control, update objective actors, award Spearhead primary VP,
+   * and post the scoring card to the table's chat.
+   */
+  static async scoreObjectives(tableId = null) {
+    const tid = tableId || this.getActiveTableId();
     const tbl = TableManager.getTable(tid);
     if (tbl?.sceneId && globalThis.canvas?.scene?.id !== tbl.sceneId) {
       ui.notifications.warn(`請先切換畫面至【${tbl.name}】的戰場地圖再執行自動計分！`);
-      return;
+      return null;
     }
     if (!globalThis.canvas?.ready || !canvas.scene) {
       ui.notifications.warn("請先開啟具有目標點的戰場場景 (Scene)！");
@@ -1714,6 +1722,7 @@ export class BattleTrackerApp extends HandlebarsApplicationMixin(ApplicationV2) 
         </div>
       `
     });
+    return { vpGained, atkControlled, defControlled, flippedFromOpponent };
   }
 
   static async #onSetRealm(event, target) {
