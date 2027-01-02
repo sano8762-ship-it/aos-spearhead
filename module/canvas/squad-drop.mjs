@@ -25,10 +25,11 @@ export function computeSquadFormationOffsets(
   const stepY = hPx + gapPx;
 
   if (formation === "line") {
-    const startX = -((n - 1) * stepX) / 2;
+    // Vertical single line facing Left/Right across the battlefield
+    const startY = -((n - 1) * stepY) / 2;
     return Array.from({ length: n }, (_, i) => ({
-      x: Math.round(startX + i * stepX),
-      y: 0
+      x: 0,
+      y: Math.round(startY + i * stepY)
     }));
   }
 
@@ -54,21 +55,21 @@ export function computeSquadFormationOffsets(
     return offsets;
   }
 
-  // Default: "twoRows" (雙排橫陣)
-  const cols = n <= 2 ? n : Math.ceil(n / 2);
-  const rows = Math.ceil(n / cols);
-  const totalHeight = (rows - 1) * stepY;
+  // Default: "twoRows" (雙排縱陣 — facing Left/Right across the battlefield)
+  const perCol = n <= 2 ? n : Math.ceil(n / 2);
+  const cols = Math.ceil(n / perCol);
+  const totalWidth = (cols - 1) * stepX;
   const offsets = [];
 
-  for (let r = 0; r < rows; r++) {
-    const remaining = n - r * cols;
-    const rowCount = Math.min(cols, remaining);
-    const rowStartX = -((rowCount - 1) * stepX) / 2;
-    const y = Math.round(-totalHeight / 2 + r * stepY);
-    for (let c = 0; c < rowCount; c++) {
+  for (let c = 0; c < cols; c++) {
+    const remaining = n - c * perCol;
+    const colCount = Math.min(perCol, remaining);
+    const colStartY = -((colCount - 1) * stepY) / 2;
+    const x = Math.round(-totalWidth / 2 + c * stepX);
+    for (let r = 0; r < colCount; r++) {
       offsets.push({
-        x: Math.round(rowStartX + c * stepX),
-        y
+        x,
+        y: Math.round(colStartY + r * stepY)
       });
     }
   }
@@ -163,8 +164,8 @@ export class SquadDropManager {
           <div class="form-group">
             <label>隊形排列 Formation（自動保持 0.15" 間距，符合 0.5" 凝聚力）</label>
             <select name="formation">
-              <option value="twoRows" selected>雙排橫陣 (2 Ranks) — 推薦</option>
-              <option value="line">單排一字排開 (Single Line)</option>
+              <option value="twoRows" selected>雙排縱陣 (2 Vertical Ranks) — 推薦（左右對峙）</option>
+              <option value="line">單排縱列 (Single Vertical Line)</option>
               <option value="cluster">緊密圓陣／叢聚 (Cluster)</option>
             </select>
           </div>
